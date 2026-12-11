@@ -1,2 +1,48 @@
-# -checklist
-自動填checklist
+# Checklist 填表工具
+
+自動填寫后里美光 **Special Gas / Bulk Gas Hookup Checklist**（`check list  for supervisor` 工作表）。
+
+下載：[`release/Checklist填表工具.exe`](release/)（單一檔案、免安裝，Windows 10/11 內建 .NET Framework 4.x 即可執行）
+
+## 使用方式
+
+1. 拖入 **單線圖 PDF**（SG 或 BG）
+2. 拖入 **Checklist 範本**（程式會記住上次使用的範本）
+3. **工程管控表**：可拖入；未拖入時自動讀取
+   `S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光管控表` 內最新的「后里美光-工程管控表-*.xlsx」
+4. 填入「設備負責人/分機」，確認畫面上的欄位與表格（皆可修改）
+5. 按 **寫入** → 在 Checklist 範本同一資料夾產生 `機台碼_Special Gas_Hookup.xlsx` / `機台碼_Bult Gas_Hookup.xlsx`
+
+也可以把檔案直接拖到 exe 圖示上開啟。
+
+## 填寫規則
+
+| Checklist 欄位 | 來源 |
+|---|---|
+| 機台碼 Tool Name (E5) | SG 圖 `LOCATION_ID` / BG 圖 `EQ`；若管控表以檔名或 MiCAP 比對到，改用管控表 EQ ID |
+| 工程名稱 Project (E3) | `機台碼_Special Gas_Hookup` / `機台碼_Bult Gas_Hookup` |
+| 申請日期 Apply Date (AN3) | 管控表 PRE HOOK UP「實際完工日期」 |
+| 會勘日期 Site Inspection Date (AD4) | 管控表 HOOK-UP S/G（SG）或 HOOK-UP B/G（BG）「實際完工日期」 |
+| 設備負責人/分機 (AN5) | 手動輸入 |
+| 氣體名稱 Gas Type (A) | 單線圖左側氣源名稱（紅框） |
+| VMB stick Take-off No. (D) | 氣源下方的 port 點編號（藍框），無則 NA |
+| AN2 source (J) | SG = 24HR、BG = 4HR |
+| 加熱帶需求 (T) | `SG_氣體工法` 為「4m + 加熱」或「Coil tube + 加熱」（或圖面管材註明加熱）→ Y，其餘 NA |
+| 加熱帶溫度/電流/阻值 (V/W/X) | 加熱帶 NA 時填 NA |
+| Component (Y) | 單線圖右側 POU 下方名稱（黃底），去除括號說明 |
+
+管控表查詢順序：「美光HOOK UP (裝機)」→「美光FSR」，以 EQ ID 比對，找不到再以 MiCAP 號碼比對。
+
+`SG_氣體工法` 已內建；若 exe 旁放有 `SG_氣體工法.xlsx`（或拖入該檔），會優先使用該檔。
+
+## 編譯
+
+- Windows：執行 `build.bat`（使用系統內建 csc.exe）
+- Linux：安裝 `mono-devel` 後執行 `./build.sh`
+
+原始碼：
+
+- `src/App.cs`：WinForms 介面
+- `src/Core.cs`：單線圖解析、管控表讀取、Checklist 寫入（直接修改 xlsx XML，保留原格式與圖片）
+- `src/Pdf.cs`：內建的 PDF 文字座標擷取（不需外部套件）
+- `src/GasTable.cs`：內建 SG_氣體工法 對照表

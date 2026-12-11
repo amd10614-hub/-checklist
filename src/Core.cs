@@ -1,0 +1,564 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+
+// ======================= 單線圖解析 =======================
+class GasLine
+{
+    public string Gas = "", TakeOff = "NA", Component = "", Dest = "", Spec = "", Heating = "NA", Source = "";
+    public bool SpecHasHeat;
+}
+
+class DrawingInfo
+{
+    public string Kind = "";          // "SG" or "BG"
+    public string ToolCode = "";      // LOCATION_ID (SG) / EQ (BG)
+    public string ToolAlias = "";     // 例：EQ 括號內 (原XXXX)
+    public string FileCode = "";      // 檔名內的機台碼
+    public string Micap = "";
+    public List<GasLine> Lines = new List<GasLine>();
+    public List<string> Notes = new List<string>();
+}
+
+static class DrawingParser
+{
+    static readonly Regex rxDest = new Regex(@"^\s*\d+(?:[./]\d+)*\s*(?:""|”|″|A|'')?\s+([A-Za-z0-9]+-[A-Za-z0-9]+-\d+[A-Za-z]?)\b");
+    static readonly Regex rxSrc = new Regex(@"^(.+?)\s+(\d+(?:/\d+)?\s*(?:""|”|″|'')|\d+A)\s*$");
+    static readonly Regex rxTake = new Regex(@"^[A-Za-z0-9][A-Za-z0-9_\-\.]{4,}$");
+    static readonly Regex rxTool = new Regex(@"^[A-Z][A-Z0-9]{5,14}$");
+
+    class Chunk { public double X, Y, X1, S; public string T; public override string ToString() { return T; } }
+
+    static List<Chunk> Merge(List<TextRun> runs)
+    {
+        var rs = runs.Where(r => r.Text.Trim().Length > 0).OrderBy(r => r.Y).ThenBy(r => r.X).ToList();
+        var used = new bool[rs.Count]; var res = new List<Chunk>();
+        for (int i = 0; i < rs.Count; i++)
+        {
+            if (used[i]) continue; used[i] = true;
+            var c = new Chunk { X = rs[i].X, Y = rs[i].Y, X1 = rs[i].X1, S = rs[i].Size, T = rs[i].Text };
+            bool grew = true;
+            while (grew)
+            {
+                grew = false; int best = -1; double bx = double.MaxValue;
+                for (int j = 0; j < rs.Count; j++)
+                {
+                    if (used[j]) continue; var r = rs[j];
+                    if (Math.Abs(r.Y - c.Y) > 0.35 * Math.Min(c.S, r.Size)) continue;
+                    if (Math.Abs(r.Size - c.S) > 0.3 * Math.Max(r.Size, c.S)) continue;
+                    double gap = r.X - c.X1;
+                    if (gap < -0.5 * c.S || gap > 0.6 * c.S) continue;
+                    if (r.X < bx) { bx = r.X; best = j; }
+                }
+                if (best >= 0)
+                {
+                    var r = rs[best]; used[best] = true; grew = true;
+                    double gap = r.X - c.X1; c.T += (gap > 0.18 * c.S ? " " : "") + r.Text; c.X1 = Math.Max(c.X1, r.X1);
+                }
+            }
+            c.T = Regex.Replace(c.T, @"\s+", " ").Trim();
+            res.Add(c);
+        }
+        return res;
+    }
+    static bool XOverlap(Chunk a, Chunk b, double slack) { return a.X - slack <= b.X1 && b.X - slack <= a.X1; }
+    static string StripParen(string s) { return Regex.Replace(s, @"\s*[\(（][^\)）]*[\)）]", "").Trim(); }
+
+    public static DrawingInfo Parse(string path)
+    {
+        var info = new DrawingInfo();
+        var fm = Regex.Match(Path.GetFileNameWithoutExtension(path).ToUpperInvariant(), @"(?<![A-Z0-9])([A-Z]{4,6}[A-Z0-9]{4,6})(?![A-Z0-9])");
+        // 只採用同時包含字母與數字的片段
+        foreach (Match m in Regex.Matches(Path.GetFileNameWithoutExtension(path).ToUpperInvariant(), @"[A-Z0-9]{8,12}"))
+            if (Regex.IsMatch(m.Value, "[A-Z]") && Regex.IsMatch(m.Value, "[0-9]") && Regex.IsMatch(m.Value, "^[A-Z]{3}")) { info.FileCode = m.Value; break; }
+
+        List<double[]> sizes;
+        var pages = PdfTextExtractor.Extract(path, out sizes);
+        int sgHits = 0, bgHits = 0; bool hasLoc = false, hasEq = false, hasSpecial = false;
+        for (int pi = 0; pi < pages.Count; pi++)
+        {
+            var ch = Merge(pages[pi]);
+            // ---- 標題欄資訊 ----
+            foreach (var c in ch)
+            {
+                string t = c.T;
+                if (Regex.IsMatch(t, @"^Special\s*Gas$", RegexOptions.IgnoreCase)) hasSpecial = true;
+                bool isLoc = Regex.IsMatch(t, @"LOCATION[\s_]*ID", RegexOptions.IgnoreCase);
+                bool isEq = Regex.IsMatch(t, @"^EQ\s*[:：]?\s*", RegexOptions.IgnoreCase) && !Regex.IsMatch(t, @"^EQ\s*\(", RegexOptions.IgnoreCase) && t.Length < 40;
+                bool isMicap = Regex.IsMatch(t, @"^(MICAP|MiCAP)\b.*[:：]?", RegexOptions.IgnoreCase) || Regex.IsMatch(t, @"TOOL\s*ID", RegexOptions.IgnoreCase) || t.Contains("工單案號");
+                if (isLoc || isEq)
+                {
+                    string inline = Regex.Replace(t, @"^.*?(LOCATION[\s_]*ID|EQ)\s*[:：]?\s*", "", RegexOptions.IgnoreCase).Trim();
+                    string val = inline.Length >= 6 ? inline : RightValue(ch, c, s => Regex.IsMatch(StripParen(s).Replace(" ", ""), @"^[A-Z][A-Z0-9]{5,14}$"));
+                    if (!string.IsNullOrEmpty(val))
+                    {
+                        var am = Regex.Match(val, @"原\s*([A-Z0-9]{6,})"); if (am.Success) info.ToolAlias = am.Groups[1].Value;
+                        string main = StripParen(val).Replace(" ", "");
+                        if (rxTool.IsMatch(main)) { info.ToolCode = main; if (isLoc) hasLoc = true; else hasEq = true; }
+                    }
+                }
+                if (isMicap && string.IsNullOrEmpty(info.Micap))
+                {
+                    string v = RightValue(ch, c, s => Regex.IsMatch(s.Trim(), @"^\d{6,9}$"));
+                    if (!string.IsNullOrEmpty(v)) info.Micap = v.Trim();
+                }
+            }
+            // ---- 管線 ----
+            var dests = ch.Where(c => rxDest.IsMatch(c.T)).ToList();
+            if (dests.Count == 0) continue;
+            double minDestX = dests.Min(d => d.X);
+            dests = dests.Where(d => d.X >= minDestX - 1 && d.X < minDestX + 0.15 * sizes[pi][0]).OrderBy(d => d.Y).ToList();
+            var srcs = ch.Where(c => c.X < minDestX * 0.45 && rxSrc.IsMatch(c.T) && !rxDest.IsMatch(c.T) && !c.T.ToUpperInvariant().Contains("SUS")).ToList();
+            foreach (var d in dests)
+            {
+                var gl = new GasLine();
+                string id = rxDest.Match(d.T).Groups[1].Value; gl.Dest = d.T;
+                if (id.ToUpperInvariant().Contains("-SG-")) sgHits++; if (id.ToUpperInvariant().Contains("-BG-")) bgHits++;
+                // component: 目的地正下方
+                var comp = ch.Where(c => c != d && c.Y > d.Y + 0.3 * d.S && c.Y < d.Y + 2.4 * d.S && XOverlap(c, d, d.S) && !rxDest.IsMatch(c.T))
+                             .OrderBy(c => c.Y).FirstOrDefault();
+                if (comp != null) gl.Component = StripParen(comp.T);
+                // source: 同列左側
+                var src = srcs.Where(s => s.Y <= d.Y + 1.3 * Math.Max(s.S, d.S) && s.Y >= d.Y - 12 * d.S).OrderByDescending(s => s.Y).FirstOrDefault();
+                if (src != null)
+                {
+                    gl.Source = src.T;
+                    gl.Gas = rxSrc.Match(src.T).Groups[1].Value.Trim();
+                    var tk = ch.Where(c => c.Y > src.Y + 0.3 * src.S && c.Y < src.Y + 2.4 * src.S && XOverlap(c, src, 2 * src.S)
+                                        && rxTake.IsMatch(c.T) && Regex.IsMatch(c.T, @"\d") && Regex.IsMatch(c.T, @"[-_]"))
+                               .OrderBy(c => c.Y).FirstOrDefault();
+                    if (tk != null) gl.TakeOff = tk.T;
+                    else
+                    {
+                        // Local supply：取管線中間的名稱 (如 VENT)
+                        var mid = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S && Regex.IsMatch(c.T, @"^[A-Z]{3,}$"))
+                                    .OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
+                        if (mid != null) gl.Gas = mid.T;
+                    }
+                    var spec = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.3 * d.S && (c.T.ToUpperInvariant().Contains("SUS") || c.T.Contains("加熱") || c.T.ToUpperInvariant().Contains("TUBE")))
+                                 .OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
+                    if (spec != null) { gl.Spec = spec.T; gl.SpecHasHeat = spec.T.Contains("加熱"); }
+                }
+                else info.Notes.Add("找不到 " + id + " 的氣源 (請手動填氣體名稱)");
+                info.Lines.Add(gl);
+            }
+        }
+        if (sgHits > bgHits || (sgHits == bgHits && (hasLoc || hasSpecial))) info.Kind = "SG";
+        else if (bgHits > sgHits || hasEq) info.Kind = "BG";
+        else info.Kind = "SG";
+        if (string.IsNullOrEmpty(info.ToolCode)) info.ToolCode = info.FileCode;
+        return info;
+    }
+    static string RightValue(List<Chunk> ch, Chunk label, Func<string, bool> ok)
+    {
+        var c = ch.Where(x => x != label && x.X > label.X1 - 1 && Math.Abs(x.Y - label.Y) < 0.9 * Math.Max(label.S, x.S) && x.X - label.X1 < 25 * label.S && ok(x.T))
+                  .OrderBy(x => x.X).FirstOrDefault();
+        return c == null ? null : c.T;
+    }
+}
+
+// ======================= 氣體工法 (加熱帶) =======================
+static class MethodTable
+{
+    public static Dictionary<string, string> Map = new Dictionary<string, string>();
+    public static string Source = "內建";
+    public static string Norm(string s)
+    {
+        s = (s ?? "").ToUpperInvariant();
+        s = Regex.Replace(s, @"[\(（][^\)）]*[\)）]", "");
+        return Regex.Replace(s, @"\s+", "");
+    }
+    public static void LoadBuiltin() { Map.Clear(); foreach (var kv in GasTable.Builtin) Map[Norm(kv.Key)] = kv.Value; Source = "內建"; }
+    public static void LoadXlsx(string path)
+    {
+        var x = new XlsxReader(path); var newMap = new Dictionary<string, string>();
+        foreach (var sh in x.SheetNames)
+        {
+            int nameCol = -1; var methodCols = new Dictionary<int, string>();
+            foreach (var row in x.Rows(sh))
+            {
+                if (nameCol < 0)
+                {
+                    foreach (var kv in row.Value)
+                    {
+                        string v = kv.Value.Replace(" ", "");
+                        if (v.Contains("4mtube") || v == "4m+加熱" || v == "Coiltube" || v == "雙套" || v == "Coiltube+加熱") methodCols[kv.Key] = kv.Value.Trim();
+                    }
+                    if (methodCols.Count >= 3) nameCol = 0; else methodCols.Clear();
+                    continue;
+                }
+                string nm; if (!row.Value.TryGetValue(nameCol, out nm) || string.IsNullOrWhiteSpace(nm)) continue;
+                foreach (var mc in methodCols) { string mv; if (row.Value.TryGetValue(mc.Key, out mv) && !string.IsNullOrWhiteSpace(mv)) { if (!newMap.ContainsKey(Norm(nm))) newMap[Norm(nm)] = mc.Value; break; } }
+            }
+        }
+        if (newMap.Count > 0) { Map = newMap; Source = Path.GetFileName(path); }
+    }
+    public static string Lookup(string gas) { string m; return Map.TryGetValue(Norm(gas), out m) ? m : null; }
+    public static bool IsHeat(string method) { return method != null && method.Replace(" ", "").Contains("加熱"); }
+}
+
+// ======================= xlsx 讀取 (串流) =======================
+class XlsxReader
+{
+    string path; List<string> shared = new List<string>();
+    Dictionary<string, string> sheetPath = new Dictionary<string, string>();
+    public List<string> SheetNames = new List<string>();
+    const string NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    public static FileStream OpenShared(string p) { return new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+
+    public XlsxReader(string p)
+    {
+        path = p;
+        using (var fs = OpenShared(p)) using (var z = new ZipArchive(fs, ZipArchiveMode.Read))
+        {
+            var rels = new Dictionary<string, string>();
+            var re = z.GetEntry("xl/_rels/workbook.xml.rels");
+            if (re != null) using (var s = re.Open()) { var xd = XDocument.Load(s); foreach (var r in xd.Root.Elements()) rels[(string)r.Attribute("Id")] = (string)r.Attribute("Target"); }
+            using (var s = z.GetEntry("xl/workbook.xml").Open())
+            {
+                var xd = XDocument.Load(s); XNamespace rn = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                foreach (var sh in xd.Descendants(XName.Get("sheet", NS)))
+                {
+                    string name = (string)sh.Attribute("name"), id = (string)sh.Attribute(rn + "id"); string t;
+                    if (id != null && rels.TryGetValue(id, out t)) { t = t.StartsWith("/") ? t.TrimStart('/') : "xl/" + t; sheetPath[name] = t; SheetNames.Add(name); }
+                }
+            }
+            var ss = z.GetEntry("xl/sharedStrings.xml");
+            if (ss != null) using (var s = ss.Open()) using (var xr = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = false }))
+                {
+                    StringBuilder sb = null; int rph = 0; bool inT = false;
+                    while (xr.Read())
+                    {
+                        if (xr.NodeType == XmlNodeType.Element)
+                        {
+                            if (xr.LocalName == "si") { sb = new StringBuilder(); if (xr.IsEmptyElement) { shared.Add(""); sb = null; } }
+                            else if (xr.LocalName == "rPh" && !xr.IsEmptyElement) rph++;
+                            else if (xr.LocalName == "t" && !xr.IsEmptyElement) inT = true;
+                        }
+                        else if ((xr.NodeType == XmlNodeType.Text || xr.NodeType == XmlNodeType.SignificantWhitespace || xr.NodeType == XmlNodeType.Whitespace) && inT && sb != null && rph == 0) sb.Append(xr.Value);
+                        else if (xr.NodeType == XmlNodeType.EndElement)
+                        {
+                            if (xr.LocalName == "si" && sb != null) { shared.Add(sb.ToString()); sb = null; }
+                            else if (xr.LocalName == "rPh") rph--;
+                            else if (xr.LocalName == "t") inT = false;
+                        }
+                    }
+                }
+        }
+    }
+    public static int ColIndex(string cellRef)
+    {
+        int c = 0; foreach (char ch in cellRef) { if (ch >= 'A' && ch <= 'Z') c = c * 26 + (ch - 'A' + 1); else break; }
+        return c - 1;
+    }
+    // 回傳 (列號, {欄index: 值字串})
+    public IEnumerable<KeyValuePair<int, Dictionary<int, string>>> Rows(string sheet)
+    {
+        string sp; if (!sheetPath.TryGetValue(sheet, out sp)) yield break;
+        using (var fs = OpenShared(path)) using (var z = new ZipArchive(fs, ZipArchiveMode.Read))
+        {
+            var e = z.GetEntry(sp); if (e == null) yield break;
+            using (var s = e.Open()) using (var xr = XmlReader.Create(s))
+            {
+                int rowNum = 0; Dictionary<int, string> row = null; int autoRow = 0;
+                while (xr.Read())
+                {
+                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "row")
+                    {
+                        string r = xr.GetAttribute("r"); rowNum = r != null ? int.Parse(r) : autoRow + 1; autoRow = rowNum;
+                        row = new Dictionary<int, string>();
+                        if (xr.IsEmptyElement) { yield return new KeyValuePair<int, Dictionary<int, string>>(rowNum, row); row = null; }
+                    }
+                    else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "row" && row != null)
+                    {
+                        yield return new KeyValuePair<int, Dictionary<int, string>>(rowNum, row); row = null;
+                    }
+                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "c" && row != null)
+                    {
+                        string cr = xr.GetAttribute("r"), t = xr.GetAttribute("t"); int col = ColIndex(cr ?? "A");
+                        if (xr.IsEmptyElement) continue;
+                        string val = null; var inl = new StringBuilder();
+                        int depth = xr.Depth;
+                        xr.Read();
+                        while (!xr.EOF && !(xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth))
+                        {
+                            if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "v" && !xr.IsEmptyElement) { val = xr.ReadElementContentAsString(); continue; }
+                            if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && !xr.IsEmptyElement) { inl.Append(xr.ReadElementContentAsString()); continue; }
+                            xr.Read();
+                        }
+                        if (t == "s") { int i; if (val != null && int.TryParse(val, out i) && i < shared.Count) val = shared[i]; }
+                        else if (t == "inlineStr") val = inl.ToString();
+                        if (!string.IsNullOrEmpty(val)) row[col] = val;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================= 工程管控表 =======================
+class ControlResult
+{
+    public string Sheet, EqId, Micap; public int Row;
+    public DateTime? PreHookDone, BgDone, SgDone;
+    public string Detail;
+}
+
+static class ControlTable
+{
+    public const string DefaultDir = @"S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光管控表";
+    static string N(string s) { return Regex.Replace((s ?? "").ToUpperInvariant(), @"\s+", ""); }
+
+    public static string FindLatest(string dir)
+    {
+        if (!Directory.Exists(dir)) return null;
+        var files = Directory.GetFiles(dir, "*.xls*").Where(f => !Path.GetFileName(f).StartsWith("~$") && Path.GetFileName(f).Contains("工程管控表")).ToList();
+        if (files.Count == 0) return null;
+        return files.OrderByDescending(f => { var m = Regex.Match(Path.GetFileName(f), @"(20\d{6})"); return m.Success ? m.Groups[1].Value : "00000000"; })
+                    .ThenByDescending(f => File.GetLastWriteTime(f)).First();
+    }
+
+    public static DateTime? ToDate(string v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        double d;
+        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) && d > 20000 && d < 80000) return DateTime.FromOADate(d).Date;
+        DateTime dt;
+        if (DateTime.TryParse(v, CultureInfo.GetCultureInfo("zh-TW"), DateTimeStyles.None, out dt)) return dt.Date;
+        return null;
+    }
+
+    public static ControlResult Lookup(string path, IEnumerable<string> codes, string micap, Action<string> log)
+    {
+        var x = new XlsxReader(path);
+        var wantCodes = codes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(N).Distinct().ToList();
+        var sheets = x.SheetNames.Where(s => N(s).Contains("HOOKUP(裝機)") || N(s).Contains("FSR")).ToList();
+        if (sheets.Count == 0) sheets = x.SheetNames.Where(s => s.Contains("美光")).ToList();
+        ControlResult byMicap = null;
+        foreach (var sh in sheets.OrderBy(s => N(s).Contains("裝機") ? 0 : 1))
+        {
+            var head = new List<KeyValuePair<int, Dictionary<int, string>>>();
+            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, bgCol = -1, sgCol = -1;
+            ControlResult found = null;
+            foreach (var row in x.Rows(sh))
+            {
+                if (headerRow < 0)
+                {
+                    head.Add(row);
+                    foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; }
+                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref bgCol, ref sgCol); }
+                    if (row.Key > 15) break;
+                    continue;
+                }
+                string eq; row.Value.TryGetValue(eqCol, out eq); eq = N(eq);
+                string mic = null; if (micCol >= 0) row.Value.TryGetValue(micCol, out mic);
+                bool hitCode = eq.Length > 0 && wantCodes.Contains(eq);
+                bool hitMic = !string.IsNullOrWhiteSpace(micap) && mic != null && N(mic) == N(micap);
+                if (!hitCode && !hitMic) continue;
+                var r = new ControlResult { Sheet = sh, Row = row.Key, EqId = eq, Micap = mic };
+                string dv;
+                if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.PreHookDone = ToDate(dv);
+                if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.BgDone = ToDate(dv);
+                if (sgCol >= 0 && row.Value.TryGetValue(sgCol, out dv)) r.SgDone = ToDate(dv);
+                if (hitCode) found = r; else if (byMicap == null || byMicap.Sheet == sh) byMicap = r;
+            }
+            if (headerRow < 0) { log("[" + sh + "] 找不到 EQ ID 欄"); continue; }
+            if (found != null) { found.Detail = "以機台碼 " + found.EqId + " 找到"; return found; }
+        }
+        if (byMicap != null) { byMicap.Detail = "機台碼未找到，以 MiCAP " + micap + " 找到 (EQ ID=" + byMicap.EqId + ")"; return byMicap; }
+        return null;
+    }
+
+    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int bg, ref int sg)
+    {
+        // 群組標題列：在表頭列以上，找含 PRE HOOK UP 的那一列
+        foreach (var hr in head)
+        {
+            var groups = hr.Value.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).OrderBy(kv => kv.Key).ToList();
+            if (!groups.Any(g => N(g.Value).Contains("PREHOOKUP"))) continue;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                string g = N(groups[i].Value); int s = groups[i].Key, e = i + 1 < groups.Count ? groups[i + 1].Key : s + 12;
+                int col = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("實際完工日期")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
+                if (g.Contains("PREHOOKUP")) pre = col;
+                else if (g.Contains("HOOK-UPB/G") || g == "HOOKUPB/G") bg = col;
+                else if (g.Contains("HOOK-UPS/G") || g == "HOOKUPS/G") sg = col;
+            }
+            return;
+        }
+    }
+}
+
+// ======================= Checklist 寫入 =======================
+class ChecklistData
+{
+    public string Project, Tool, ToExt, An2Source;
+    public DateTime? ApplyDate, InspectDate;
+    public List<GasLine> Lines = new List<GasLine>();
+}
+
+static class ChecklistWriter
+{
+    const string NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    static XName X(string n) { return XName.Get(n, NS); }
+    public const int FirstRow = 14;
+
+    public static int Capacity(string template)
+    {
+        return 13;
+    }
+
+    public static void Write(string template, string output, ChecklistData data, Action<string> log)
+    {
+        File.Copy(template, output, true);
+        File.SetAttributes(output, FileAttributes.Normal);
+        using (var z = ZipFile.Open(output, ZipArchiveMode.Update))
+        {
+            string sheetPath = FindSheet(z, "supervisor");
+            if (sheetPath == null) throw new Exception("Checklist 內找不到「check list for supervisor」工作表");
+            var entry = z.GetEntry(sheetPath);
+            XDocument xd; using (var s = entry.Open()) xd = XDocument.Load(s, LoadOptions.PreserveWhitespace);
+            var sd = xd.Root.Element(X("sheetData"));
+
+            // 找出表格的最後一列 (第 14 列起，到「填寫說明」之前)
+            int lastRow = FirstRow + 12;
+            foreach (var r in sd.Elements(X("row")))
+            {
+                int rn = (int)r.Attribute("r"); if (rn <= FirstRow) continue;
+                var a = r.Elements(X("c")).FirstOrDefault(c => (string)c.Attribute("r") == "A" + rn);
+                string txt = a == null ? null : CellText(z, a);
+                if (txt != null && txt.Contains("填寫說明")) { lastRow = rn - 1; break; }
+            }
+            int cap = lastRow - FirstRow + 1;
+            if (data.Lines.Count > cap) log("⚠ 管線數 " + data.Lines.Count + " 超過表格列數 " + cap + "，只寫入前 " + cap + " 筆");
+
+            SetStr(sd, "E3", data.Project);
+            SetDate(sd, "AN3", data.ApplyDate);
+            SetDate(sd, "AD4", data.InspectDate);
+            SetStr(sd, "E5", data.Tool);
+            SetStr(sd, "AN5", data.ToExt ?? "");
+
+            string jStyle = StyleOf(sd, "J" + FirstRow);
+            for (int i = 0; i < cap; i++)
+            {
+                int r = FirstRow + i;
+                if (i < data.Lines.Count)
+                {
+                    var g = data.Lines[i];
+                    SetStr(sd, "A" + r, g.Gas);
+                    SetStr(sd, "D" + r, string.IsNullOrWhiteSpace(g.TakeOff) ? "NA" : g.TakeOff);
+                    SetStr(sd, "J" + r, data.An2Source, jStyle);
+                    SetStr(sd, "T" + r, g.Heating == "Y" ? "Y" : "NA");
+                    if (g.Heating == "Y") { SetStr(sd, "V" + r, ""); SetStr(sd, "W" + r, ""); SetStr(sd, "X" + r, ""); }
+                    else { SetStr(sd, "V" + r, "NA"); SetStr(sd, "W" + r, "NA"); SetStr(sd, "X" + r, "NA"); }
+                    SetStr(sd, "Y" + r, g.Component);
+                    // 設備位置：柱位改成本機台碼
+                    var ab = GetCell(sd, "AB" + r, false);
+                    if (ab != null)
+                    {
+                        string t = CellText(z, ab);
+                        if (t != null && t.Contains("柱位"))
+                            SetStr(sd, "AB" + r, Regex.Replace(t, @"(柱位\s*Column\s*[：:])[^\n]*", "${1}" + data.Tool));
+                    }
+                }
+                else
+                {
+                    foreach (var col in new[] { "A", "D", "J", "T", "V", "W", "X", "Y" })
+                    {
+                        var c = GetCell(sd, col + r, false);
+                        if (c != null && (c.Element(X("v")) != null || c.Element(X("is")) != null)) SetStr(sd, col + r, "");
+                    }
+                }
+            }
+            entry.Delete();
+            var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
+            using (var s = ne.Open())
+            using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
+                xd.Save(w);
+        }
+    }
+
+    static string FindSheet(ZipArchive z, string nameContains)
+    {
+        var rels = new Dictionary<string, string>();
+        using (var s = z.GetEntry("xl/_rels/workbook.xml.rels").Open()) { var xd = XDocument.Load(s); foreach (var r in xd.Root.Elements()) rels[(string)r.Attribute("Id")] = (string)r.Attribute("Target"); }
+        using (var s = z.GetEntry("xl/workbook.xml").Open())
+        {
+            var xd = XDocument.Load(s); XNamespace rn = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            foreach (var sh in xd.Descendants(X("sheet")))
+            {
+                string name = (string)sh.Attribute("name");
+                if (name.ToLowerInvariant().Contains(nameContains)) { string t = rels[(string)sh.Attribute(rn + "id")]; return t.StartsWith("/") ? t.TrimStart('/') : "xl/" + t; }
+            }
+        }
+        return null;
+    }
+
+    static List<string> sharedCache; static ZipArchive sharedZip;
+    static string CellText(ZipArchive z, XElement c)
+    {
+        string t = (string)c.Attribute("t");
+        if (t == "inlineStr") return string.Concat(c.Descendants(X("t")).Select(e => e.Value));
+        var v = c.Element(X("v")); if (v == null) return null;
+        if (t == "s")
+        {
+            if (sharedZip != z || sharedCache == null)
+            {
+                sharedZip = z; sharedCache = new List<string>();
+                var e = z.GetEntry("xl/sharedStrings.xml");
+                if (e != null) using (var s = e.Open()) { var xd = XDocument.Load(s); foreach (var si in xd.Root.Elements(X("si"))) sharedCache.Add(string.Concat(si.Elements().Where(el => el.Name.LocalName != "rPh").DescendantsAndSelf(X("t")).Select(el => el.Value))); }
+            }
+            int i; if (int.TryParse(v.Value, out i) && i < sharedCache.Count) return sharedCache[i];
+            return null;
+        }
+        return v.Value;
+    }
+
+    static int RowOf(string r) { return int.Parse(Regex.Match(r, @"\d+").Value); }
+    static XElement GetCell(XElement sd, string refName, bool create)
+    {
+        int rn = RowOf(refName); int ci = XlsxReader.ColIndex(refName);
+        XElement row = null;
+        foreach (var r in sd.Elements(X("row")))
+        {
+            int n = (int)r.Attribute("r");
+            if (n == rn) { row = r; break; }
+            if (n > rn) { if (!create) return null; row = new XElement(X("row"), new XAttribute("r", rn)); r.AddBeforeSelf(row); break; }
+        }
+        if (row == null) { if (!create) return null; row = new XElement(X("row"), new XAttribute("r", rn)); sd.Add(row); }
+        foreach (var c in row.Elements(X("c")))
+        {
+            string cr = (string)c.Attribute("r"); int cc = XlsxReader.ColIndex(cr);
+            if (cc == ci) return c;
+            if (cc > ci) { if (!create) return null; var nc = new XElement(X("c"), new XAttribute("r", refName)); c.AddBeforeSelf(nc); return nc; }
+        }
+        if (!create) return null;
+        var n2 = new XElement(X("c"), new XAttribute("r", refName)); row.Add(n2); return n2;
+    }
+    static string StyleOf(XElement sd, string refName) { var c = GetCell(sd, refName, false); return c == null ? null : (string)c.Attribute("s"); }
+    static void Clear(XElement c) { c.Elements().Remove(); var t = c.Attribute("t"); if (t != null) t.Remove(); }
+    static void SetStr(XElement sd, string refName, string val, string style = null)
+    {
+        var c = GetCell(sd, refName, true); Clear(c);
+        if (style != null) c.SetAttributeValue("s", style);
+        if (string.IsNullOrEmpty(val)) return;
+        c.SetAttributeValue("t", "inlineStr");
+        var tEl = new XElement(X("t"), val);
+        if (val != val.Trim() || val.Contains("\n")) tEl.Add(new XAttribute(XNamespace.Xml + "space", "preserve"));
+        c.Add(new XElement(X("is"), tEl));
+    }
+    static void SetDate(XElement sd, string refName, DateTime? d)
+    {
+        var c = GetCell(sd, refName, true); Clear(c);
+        if (d == null) return;
+        c.Add(new XElement(X("v"), d.Value.ToOADate().ToString(CultureInfo.InvariantCulture)));
+    }
+}
