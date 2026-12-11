@@ -48,6 +48,10 @@
 
 `SG_氣體工法` 已內建；若 exe 旁放有 `SG_氣體工法.xlsx`（或拖入該檔），會優先使用該檔。
 
+## 待修正
+
+見 [TODO.md](TODO.md)。
+
 ## 編譯
 
 - Windows：執行 `build.bat`（使用系統內建 csc.exe）
