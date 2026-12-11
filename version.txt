@@ -1,6 +1,4 @@
-1.2
+1.3
 Checklist填表工具.exe
-修正 Windows 上「找不到方法 TrimStart」導致管控表讀取失敗
-BG 的 AN2 source 改為 2HR
-可拖入繪圖用 Excel 當作單線圖資料來源
-手動輸入機台碼後自動讀取管控表日期
+申請日期改為 PRE HOOK UP 的會勘日
+會勘日期改為 HOOK-UP 主機台/附屬設備 (CDA/GN2/PN2) 的會勘日 (TURN OVER)

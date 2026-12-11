@@ -387,7 +387,8 @@ class XlsxReader
 class ControlResult
 {
     public string Sheet, EqId, Micap; public int Row;
-    public DateTime? PreHookDone, BgDone, SgDone;
+    public DateTime? ApplyDate, InspectDate;   // 申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)
+    public string InspectSource = "HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)";
     public string Detail;
 }
 
@@ -425,7 +426,7 @@ static class ControlTable
         foreach (var sh in sheets.OrderBy(s => N(s).Contains("裝機") ? 0 : 1))
         {
             var head = new List<KeyValuePair<int, Dictionary<int, string>>>();
-            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, bgCol = -1, sgCol = -1;
+            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1;
             ControlResult found = null;
             foreach (var row in x.Rows(sh))
             {
@@ -433,7 +434,7 @@ static class ControlTable
                 {
                     head.Add(row);
                     foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; }
-                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref bgCol, ref sgCol); }
+                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol); }
                     if (row.Key > 15) break;
                     continue;
                 }
@@ -444,9 +445,9 @@ static class ControlTable
                 if (!hitCode && !hitMic) continue;
                 var r = new ControlResult { Sheet = sh, Row = row.Key, EqId = eq, Micap = mic };
                 string dv;
-                if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.PreHookDone = ToDate(dv);
-                if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.BgDone = ToDate(dv);
-                if (sgCol >= 0 && row.Value.TryGetValue(sgCol, out dv)) r.SgDone = ToDate(dv);
+                if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.ApplyDate = ToDate(dv);
+                if (mainCol >= 0) { if (row.Value.TryGetValue(mainCol, out dv)) r.InspectDate = ToDate(dv); }
+                else { r.InspectSource = "HOOK-UP B/G 會勘日 (此分頁無「主機台/附屬設備」欄)"; if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.InspectDate = ToDate(dv); }
                 if (hitCode) found = r; else if (byMicap == null || byMicap.Sheet == sh) byMicap = r;
             }
             if (headerRow < 0) { log("[" + sh + "] 找不到 EQ ID 欄"); continue; }
@@ -456,9 +457,9 @@ static class ControlTable
         return null;
     }
 
-    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int bg, ref int sg)
+    // 依群組標題 (第 2 列) 找各群組底下表頭含「會勘日」的欄
+    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int main, ref int bg)
     {
-        // 群組標題列：在表頭列以上，找含 PRE HOOK UP 的那一列
         foreach (var hr in head)
         {
             var groups = hr.Value.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).OrderBy(kv => kv.Key).ToList();
@@ -466,10 +467,10 @@ static class ControlTable
             for (int i = 0; i < groups.Count; i++)
             {
                 string g = N(groups[i].Value); int s = groups[i].Key, e = i + 1 < groups.Count ? groups[i + 1].Key : s + 12;
-                int col = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("實際完工日期")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
+                int col = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("會勘日")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
                 if (g.Contains("PREHOOKUP")) pre = col;
+                else if (g.Contains("主機台")) main = col;
                 else if (g.Contains("HOOK-UPB/G") || g == "HOOKUPB/G") bg = col;
-                else if (g.Contains("HOOK-UPS/G") || g == "HOOKUPS/G") sg = col;
             }
             return;
         }

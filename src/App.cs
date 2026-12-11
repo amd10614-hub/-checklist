@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
 
 static class Program
 {
-    public const string Version = "1.2";
+    public const string Version = "1.3";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -61,7 +61,7 @@ static class Engine
             {
                 log(r.Detail);
                 if (!string.IsNullOrEmpty(r.EqId) && r.EqId != d.Tool) { log("機台碼改用管控表 EQ ID：" + r.EqId); d.Tool = r.EqId; }
-                d.ApplyDate = r.PreHookDone; d.InspectDate = di.Kind == "BG" ? r.BgDone : r.SgDone;
+                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate;
             }
             else log("管控表找不到此機台");
         }
@@ -222,7 +222,7 @@ class MainForm : Form
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
         AddField(fl, 0, 2, "", new Label()); AddField(fl, 2, 2, "", new Label()); AddField(fl, 4, 2, "設備負責人/分機", tbTo);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Color.FromArgb(110, 120, 140), TextAlign = ContentAlignment.MiddleLeft, Text = "申請日期 = PRE HOOK UP 實際完工日；會勘日期 = HOOK-UP S/G (或 B/G) 實際完工日" };
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Color.FromArgb(110, 120, 140), TextAlign = ContentAlignment.MiddleLeft, Text = "申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日 (TURN OVER)" };
         fl.Controls.Add(lblCtl, 0, 2); fl.SetColumnSpan(lblCtl, 4);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
@@ -467,7 +467,6 @@ class MainForm : Form
         if (excelPath != null && drawing != null && drawing.Kind != Kind) { LoadExcelDrawing(excelPath, Kind); return; }
         tbAn2.Text = Engine.An2(Kind);
         tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind);
-        if (lastCtl != null) tbInspect.Text = Fmt(Kind == "BG" ? lastCtl.BgDone : lastCtl.SgDone);
     }
 
     void RefreshHeat()
@@ -513,10 +512,10 @@ class MainForm : Form
                 Log("機台碼改用管控表 EQ ID：" + r.EqId + " (圖面為 " + tbTool.Text + ")");
                 tbTool.Text = r.EqId;
             }
-            tbApply.Text = Fmt(r.PreHookDone);
-            tbInspect.Text = Fmt(Kind == "BG" ? r.BgDone : r.SgDone);
-            if (r.PreHookDone == null) Log("⚠ PRE HOOK UP 實際完工日期 空白");
-            if ((Kind == "BG" ? r.BgDone : r.SgDone) == null) Log("⚠ HOOK-UP " + (Kind == "BG" ? "B/G" : "S/G") + " 實際完工日期 空白 → 會勘日期請手動輸入");
+            tbApply.Text = Fmt(r.ApplyDate);
+            tbInspect.Text = Fmt(r.InspectDate);
+            Log("申請日期 = PRE HOOK UP 會勘日：" + (r.ApplyDate == null ? "(空白)" : Fmt(r.ApplyDate)) + "；會勘日期 = " + r.InspectSource + "：" + (r.InspectDate == null ? "(空白)" : Fmt(r.InspectDate)));
+            if (r.ApplyDate == null || r.InspectDate == null) Log("⚠ 管控表日期空白 → 請手動輸入");
         }
         catch (Exception ex) { Log("✖ 管控表讀取失敗：" + ex.Message); }
         finally { Cursor = Cursors.Default; }
