@@ -698,6 +698,7 @@ class MainForm : Form
         if (string.IsNullOrEmpty(data.ToExt)) Log("⚠ 設備負責人/分機 未填");
 
         // 檔名：機台碼-SG/BG-Checklist.xlsx，存在單線圖同一資料夾 (沒有單線圖時存在 Checklist 範本旁)
+        // TODO(待修正)：存檔位置待確認，見 TODO.md
         string dir = !string.IsNullOrEmpty(cardPdf.FilePath) && File.Exists(cardPdf.FilePath) ? Path.GetDirectoryName(cardPdf.FilePath) : Path.GetDirectoryName(cardCk.FilePath);
         string tool = Regex.Replace(data.Tool, @"[^\p{L}\p{N}._\-]", "_"); if (tool == "") tool = "未命名";
         string outp = Path.Combine(dir, tool + "-" + Kind + "-Checklist.xlsx");
