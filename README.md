@@ -15,6 +15,19 @@
 
 也可以把檔案直接拖到 exe 圖示上開啟。
 
+## 自動更新
+
+- 啟動時會在背景檢查 GitHub 上的 [`version.txt`](version.txt)，有新版會跳出提示，按「是」即自動下載、替換並重新啟動
+- 右上角「檢查更新」可手動檢查
+- 更新來源：`https://raw.githubusercontent.com/amd10614-hub/-checklist/main/`（**repo 需為 Public 才能下載**）
+
+### 發布新版
+
+1. 修改 `src/App.cs` 的 `Program.Version`（以及 AssemblyVersion）
+2. 執行 `build.sh` / `build.bat` 產生 `release/Checklist填表工具.exe`
+3. 修改 `version.txt`：第 1 行版本號、第 2 行 exe 檔名、第 3 行起更新說明
+4. commit + push 到 main
+
 ## 填寫規則
 
 | Checklist 欄位 | 來源 |
@@ -46,3 +59,4 @@
 - `src/Core.cs`：單線圖解析、管控表讀取、Checklist 寫入（直接修改 xlsx XML，保留原格式與圖片）
 - `src/Pdf.cs`：內建的 PDF 文字座標擷取（不需外部套件）
 - `src/GasTable.cs`：內建 SG_氣體工法 對照表
+- `src/Updater.cs`：自動更新

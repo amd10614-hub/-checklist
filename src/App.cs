@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 static class Program
 {
-    public const string Version = "1.0";
+    public const string Version = "1.1";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -160,7 +160,7 @@ class MainForm : Form
     DropCard cardPdf, cardCk, cardCtl;
     ComboBox cbKind; TextBox tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
-    Label lblCtl;
+    Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput; bool busy;
     readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChecklistFiller", "settings.txt");
     static readonly Font UiFont = new Font("Microsoft JhengHei UI", 10f);
@@ -188,6 +188,10 @@ class MainForm : Form
         var head = new Panel { Dock = DockStyle.Fill };
         head.Controls.Add(new Label { Text = "Checklist 填表工具", Font = new Font("Microsoft JhengHei UI", 17f, FontStyle.Bold), ForeColor = Color.FromArgb(25, 35, 60), AutoSize = true, Location = new Point(0, 4) });
         head.Controls.Add(new Label { Text = "拖入 單線圖 + Checklist → 自動讀取管控表 → 寫入", ForeColor = Color.FromArgb(110, 120, 140), AutoSize = true, Location = new Point(250, 16) });
+        lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, LinkColor = Color.FromArgb(47, 111, 237), ActiveLinkColor = Color.FromArgb(30, 80, 200), LinkBehavior = LinkBehavior.HoverUnderline };
+        lnkUpdate.LinkClicked += (s, e) => CheckUpdate(true);
+        head.Controls.Add(lnkUpdate);
+        head.Resize += (s, e) => lnkUpdate.Location = new Point(head.Width - lnkUpdate.Width - 2, 16);
         root.Controls.Add(head, 0, 0);
 
         // ---- 三張拖放卡 ----
@@ -295,8 +299,55 @@ class MainForm : Form
 
     void Log(string s) { tbLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine); }
 
+    // ---- 自動更新 ----
+    void CheckUpdate(bool manual)
+    {
+        if (updating) return;
+        if (pendingUpdate != null) { AskUpdate(pendingUpdate); return; }
+        if (manual) { lnkUpdate.Text = "檢查更新中…"; RelayoutLink(); }
+        new System.Threading.Thread(() =>
+        {
+            Updater.Info info = null; string err = null;
+            try { info = Updater.Fetch(); } catch (Exception ex) { err = ex.Message; }
+            try
+            {
+                BeginInvoke((MethodInvoker)(() =>
+                {
+                    if (info != null && Updater.IsNewer(info.Version, Program.Version))
+                    {
+                        pendingUpdate = info;
+                        lnkUpdate.Text = "▲ 有新版 v" + info.Version + "，點此更新"; lnkUpdate.LinkColor = Color.FromArgb(220, 110, 0); RelayoutLink();
+                        Log("發現新版本 v" + info.Version + (string.IsNullOrEmpty(info.Notes) ? "" : "：" + info.Notes.Replace("\n", " / ")));
+                        AskUpdate(info);
+                    }
+                    else
+                    {
+                        lnkUpdate.Text = "v" + Program.Version + "  ·  檢查更新"; RelayoutLink();
+                        if (manual) { if (err != null) { Log("⚠ 檢查更新失敗：" + err); MessageBox.Show(this, "無法連線到更新伺服器：\n" + err, Text); } else { Log("已是最新版本 v" + Program.Version); MessageBox.Show(this, "已是最新版本 v" + Program.Version, Text); } }
+                    }
+                }));
+            }
+            catch { }
+        }) { IsBackground = true }.Start();
+    }
+    void RelayoutLink() { lnkUpdate.Location = new Point(lnkUpdate.Parent.Width - lnkUpdate.Width - 2, 16); }
+    void AskUpdate(Updater.Info info)
+    {
+        string msg = "發現新版本 v" + info.Version + "（目前 v" + Program.Version + "）" + (string.IsNullOrEmpty(info.Notes) ? "" : "\n\n" + info.Notes) + "\n\n要立即更新並重新啟動嗎？";
+        if (MessageBox.Show(this, msg, "自動更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+        updating = true; Cursor = Cursors.WaitCursor;
+        try { SaveSettings(); Updater.Apply(info, Log); }
+        catch (Exception ex)
+        {
+            updating = false; Cursor = Cursors.Default;
+            Log("✖ 更新失敗：" + ex.Message);
+            MessageBox.Show(this, "更新失敗：" + ex.Message + "\n\n可手動下載：\n" + Updater.ReleaseUrl + info.File, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
     void Startup()
     {
+        Updater.Cleanup();
         MethodTable.LoadBuiltin();
         try
         {
@@ -307,6 +358,7 @@ class MainForm : Form
         catch (Exception ex) { Log("讀取氣體工法表失敗，改用內建：" + ex.Message); }
         Log("氣體工法表：" + MethodTable.Source + " (" + MethodTable.Map.Count + " 種氣體)");
         LoadSettings();
+        CheckUpdate(false);
         // 拖檔案到 exe 圖示上開啟
         foreach (var a in startArgs.Where(File.Exists).OrderBy(a => a.ToLowerInvariant().EndsWith(".pdf") ? 1 : 0)) RouteFile(a);
     }
