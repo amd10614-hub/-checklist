@@ -81,6 +81,8 @@ static class DrawingParser
 
         List<double[]> sizes;
         var pages = PdfTextExtractor.Extract(path, out sizes);
+        info.Notes.Add("PDF：" + pages.Count + " 頁，文字 " + pages.Sum(p => p.Count) + " 段");
+        if (pages.Sum(p => p.Count) == 0) info.Notes.Add("PDF 內讀不到文字 (可能是掃描檔或文字已轉成線條)，請改拖入繪圖用 Excel");
         int sgHits = 0, bgHits = 0; bool hasLoc = false, hasEq = false, hasSpecial = false;
         for (int pi = 0; pi < pages.Count; pi++)
         {
@@ -164,6 +166,83 @@ static class DrawingParser
     }
 }
 
+// ======================= 繪圖資料 Excel (Component / BG / SG / LS / 圖框) =======================
+static class TumsExcel
+{
+    public static bool IsTums(XlsxReader x)
+    {
+        var n = x.SheetNames;
+        return n.Contains("圖框") || (n.Contains("SG") && n.Contains("BG") && n.Contains("Component"));
+    }
+    static string Cell(Dictionary<int, string> r, int c) { string v; return r.TryGetValue(c, out v) && v != null ? v.Trim() : ""; }
+
+    public static DrawingInfo Load(string path, string kind)
+    {
+        var x = new XlsxReader(path);
+        var info = new DrawingInfo { Kind = kind };
+        // 圖框
+        if (x.SheetNames.Contains("圖框"))
+            foreach (var r in x.Rows("圖框"))
+            {
+                string k = Cell(r.Value, 0).ToUpperInvariant().Replace(" ", "_"), v = Cell(r.Value, 1);
+                if (v == "") continue;
+                if (k == "LOCATION_ID") SetTool(info, v);
+                if (k == "TOOL_ID" && Regex.IsMatch(v, @"^\d{5,}$")) info.Micap = v;
+            }
+        // Component 分頁上方機台資料
+        if (x.SheetNames.Contains("Component"))
+            foreach (var r in x.Rows("Component"))
+            {
+                if (r.Key > 4) break;
+                foreach (var kv in r.Value)
+                {
+                    string lab = kv.Value.Trim(), val = Cell(r.Value, kv.Key + 1);
+                    if (val == "") continue;
+                    if (lab == "EQ Name" && info.ToolCode == "") SetTool(info, val);
+                    if (lab == "Micap_id" && info.Micap == "") info.Micap = val;
+                }
+            }
+        info.FileCode = info.ToolCode;
+        if (kind == "SG")
+        {
+            if (x.SheetNames.Contains("SG"))
+                foreach (var r in x.Rows("SG"))
+                {
+                    if (r.Key < 3) continue;
+                    string gas = Cell(r.Value, 5); if (gas == "") continue;
+                    var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19) };
+                    g.SpecHasHeat = Cell(r.Value, 17).ToUpperInvariant() == "Y";
+                    if (g.SpecHasHeat) g.Spec = "Heater Request = Y";
+                    info.Lines.Add(g);
+                }
+            if (x.SheetNames.Contains("LS"))
+                foreach (var r in x.Rows("LS"))
+                {
+                    if (r.Key < 3) continue;
+                    string sys = Cell(r.Value, 0), rem = Cell(r.Value, 13);
+                    if (sys == "" || !(sys.Contains("Special") || sys.Contains("Exhaust"))) continue;
+                    string gas = Regex.IsMatch(rem, @"exhaust|vent", RegexOptions.IgnoreCase) || sys.Contains("Exhaust") ? "VENT" : Regex.Match(rem, @"^[^\s(（\n]+").Value;
+                    info.Lines.Add(new GasLine { Gas = gas, TakeOff = "NA", Component = Cell(r.Value, 7), Dest = Cell(r.Value, 12) });
+                }
+        }
+        else if (x.SheetNames.Contains("BG"))
+            foreach (var r in x.Rows("BG"))
+            {
+                if (r.Key < 3) continue;
+                string gas = Cell(r.Value, 5); if (gas == "") continue;
+                info.Lines.Add(new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 17) });
+            }
+        info.Notes.Add("繪圖 Excel：" + kind + " " + info.Lines.Count + " 筆");
+        return info;
+    }
+    static string First(string v) { v = Regex.Replace(v ?? "", @"\s*[\r\n]+\s*", " / ").Trim(); return v == "" ? "NA" : v; }
+    static void SetTool(DrawingInfo info, string v)
+    {
+        var am = Regex.Match(v, @"原\s*([A-Za-z0-9]{6,})"); if (am.Success) info.ToolAlias = am.Groups[1].Value.ToUpperInvariant();
+        info.ToolCode = Regex.Replace(v, @"\s*[\(（][^\)）]*[\)）]", "").Trim().ToUpperInvariant();
+    }
+}
+
 // ======================= 氣體工法 (加熱帶) =======================
 static class MethodTable
 {
@@ -228,7 +307,7 @@ class XlsxReader
                 foreach (var sh in xd.Descendants(XName.Get("sheet", NS)))
                 {
                     string name = (string)sh.Attribute("name"), id = (string)sh.Attribute(rn + "id"); string t;
-                    if (id != null && rels.TryGetValue(id, out t)) { t = t.StartsWith("/") ? t.TrimStart('/') : "xl/" + t; sheetPath[name] = t; SheetNames.Add(name); }
+                    if (id != null && rels.TryGetValue(id, out t)) { t = t.StartsWith("/") ? t.Substring(1) : "xl/" + t; sheetPath[name] = t; SheetNames.Add(name); }
                 }
             }
             var ss = z.GetEntry("xl/sharedStrings.xml");
@@ -496,7 +575,7 @@ static class ChecklistWriter
             foreach (var sh in xd.Descendants(X("sheet")))
             {
                 string name = (string)sh.Attribute("name");
-                if (name.ToLowerInvariant().Contains(nameContains)) { string t = rels[(string)sh.Attribute(rn + "id")]; return t.StartsWith("/") ? t.TrimStart('/') : "xl/" + t; }
+                if (name.ToLowerInvariant().Contains(nameContains)) { string t = rels[(string)sh.Attribute(rn + "id")]; return t.StartsWith("/") ? t.Substring(1) : "xl/" + t; }
             }
         }
         return null;

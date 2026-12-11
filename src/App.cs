@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 
 static class Program
 {
-    public const string Version = "1.1";
+    public const string Version = "1.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -47,7 +47,7 @@ static class Program
 static class Engine
 {
     public static string ProjectName(string tool, string kind) { return tool + (kind == "BG" ? "_Bult Gas_Hookup" : "_Special Gas_Hookup"); }
-    public static string An2(string kind) { return kind == "BG" ? "4HR" : "24HR"; }
+    public static string An2(string kind) { return kind == "BG" ? "2HR" : "24HR"; }
     public static string Heat(GasLine g) { return MethodTable.IsHeat(MethodTable.Lookup(g.Gas)) || g.SpecHasHeat ? "Y" : "NA"; }
 
     public static ChecklistData Build(DrawingInfo di, string controlPath, string toExt, Action<string> log)
@@ -161,7 +161,7 @@ class MainForm : Form
     ComboBox cbKind; TextBox tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
-    DrawingInfo drawing; string controlPath, lastOutput; bool busy;
+    DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
     readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChecklistFiller", "settings.txt");
     static readonly Font UiFont = new Font("Microsoft JhengHei UI", 10f);
 
@@ -197,7 +197,7 @@ class MainForm : Form
         // ---- 三張拖放卡 ----
         var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-        cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF)", Hint = "拖入或點擊選擇\nSG 單線圖 / BG 單線圖", Dock = DockStyle.Fill, Margin = new Padding(0, 4, 10, 4), Filter = "單線圖 PDF|*.pdf" };
+        cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, 4, 10, 4), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
         cardCk = new DropCard { Badge = "2", Title = "Checklist (xlsx)", Hint = "拖入或點擊選擇空白 Checklist\n(會記住上次使用的範本)", Dock = DockStyle.Fill, Margin = new Padding(5, 4, 5, 4), Filter = "Checklist|*.xlsx;*.xlsm" };
         cardCtl = new DropCard { Badge = "3", Title = "工程管控表 (選填)", Hint = "未拖入時自動讀取：\n" + ControlTable.DefaultDir, Dock = DockStyle.Fill, Margin = new Padding(10, 4, 0, 4), Filter = "工程管控表|*.xlsx;*.xlsm" };
         cardPdf.FileChosen += f => LoadDrawing(f);
@@ -228,6 +228,11 @@ class MainForm : Form
         root.Controls.Add(box, 0, 2);
         cbKind.SelectedIndexChanged += (s, e) => OnKindChanged();
         tbTool.TextChanged += (s, e) => { if (!busy) tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind); };
+        // 手動輸入機台碼後，直接到管控表抓日期
+        string toolAtEnter = "";
+        tbTool.Enter += (s, e) => toolAtEnter = tbTool.Text;
+        tbTool.Leave += (s, e) => { if (tbTool.Text.Trim() != "" && tbTool.Text != toolAtEnter) { lastCtl = null; RunLookup(); } };
+        tbTool.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; toolAtEnter = tbTool.Text; lastCtl = null; RunLookup(); } };
 
         // ---- 表格 ----
         grid = new DataGridView
@@ -397,6 +402,7 @@ class MainForm : Form
             if (Path.GetFileName(f).Contains("氣體工法")) { MethodTable.LoadXlsx(f); Log("氣體工法表：" + MethodTable.Source + " (" + MethodTable.Map.Count + " 種)"); RefreshHeat(); return; }
             var x = new XlsxReader(f);
             if (x.SheetNames.Any(n => n.ToLowerInvariant().Contains("supervisor"))) { SetChecklist(f); return; }
+            if (TumsExcel.IsTums(x)) { LoadExcelDrawing(f, null); return; }
             if (x.SheetNames.Any(n => n.ToUpperInvariant().Contains("HOOK UP") || n.Contains("FSR"))) { controlPath = f; cardCtl.FilePath = f; cardCtl.Invalidate(); RunLookup(); return; }
             Log("無法判斷檔案用途：" + Path.GetFileName(f));
         }
@@ -409,36 +415,56 @@ class MainForm : Form
     {
         if (!f.ToLowerInvariant().EndsWith(".pdf")) { RouteFile(f); return; }
         Cursor = Cursors.WaitCursor;
-        try
-        {
-            drawing = DrawingParser.Parse(f);
-            cardPdf.FilePath = f; cardPdf.Invalidate();
-            busy = true;
-            cbKind.SelectedItem = drawing.Kind;
-            tbTool.Text = drawing.ToolCode;
-            tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
-            tbAn2.Text = Engine.An2(drawing.Kind);
-            tbApply.Text = ""; tbInspect.Text = "";
-            busy = false;
-            grid.Rows.Clear();
-            foreach (var g in drawing.Lines)
-            {
-                string m = MethodTable.Lookup(g.Gas);
-                grid.Rows.Add(g.Gas, g.TakeOff, g.Component, Engine.Heat(g), m ?? "(未列於工法表)", g.Dest + (g.Spec.Length > 0 ? "  |  " + g.Spec : ""));
-            }
-            Log("讀取單線圖：" + Path.GetFileName(f) + "  →  " + drawing.Kind + "，" + (drawing.Kind == "SG" ? "LOCATION_ID" : "EQ") + " = " + drawing.ToolCode
-                + (drawing.ToolAlias != "" ? " (原 " + drawing.ToolAlias + ")" : "") + (drawing.Micap != "" ? "，MiCAP " + drawing.Micap : "") + "，共 " + drawing.Lines.Count + " 條管線");
-            foreach (var n in drawing.Notes) Log("⚠ " + n);
-            if (drawing.Lines.Count == 0) Log("⚠ 圖面上找不到管線 (請確認是單線圖 PDF，或手動在表格中輸入)");
-            RunLookup();
-        }
+        try { excelPath = null; ShowDrawing(DrawingParser.Parse(f), f); }
         catch (Exception ex) { busy = false; Log("✖ 單線圖讀取失敗：" + ex.Message); }
         finally { Cursor = Cursors.Default; }
+    }
+
+    void LoadExcelDrawing(string f, string kind)
+    {
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            if (kind == null)
+            {
+                // 預設：SG 分頁有資料就用 SG
+                var sg = TumsExcel.Load(f, "SG"); kind = sg.Lines.Count > 0 ? "SG" : "BG";
+                if (kind == "SG") { excelPath = f; ShowDrawing(sg, f); return; }
+            }
+            excelPath = f; ShowDrawing(TumsExcel.Load(f, kind), f);
+        }
+        catch (Exception ex) { busy = false; Log("✖ 繪圖 Excel 讀取失敗：" + ex.Message); }
+        finally { Cursor = Cursors.Default; }
+    }
+
+    void ShowDrawing(DrawingInfo d, string f)
+    {
+        drawing = d; lastCtl = null;
+        cardPdf.FilePath = f; cardPdf.Invalidate();
+        busy = true;
+        cbKind.SelectedItem = drawing.Kind;
+        tbTool.Text = drawing.ToolCode;
+        tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
+        tbAn2.Text = Engine.An2(drawing.Kind);
+        tbApply.Text = ""; tbInspect.Text = "";
+        busy = false;
+        grid.Rows.Clear();
+        foreach (var g in drawing.Lines)
+        {
+            string m = MethodTable.Lookup(g.Gas);
+            grid.Rows.Add(g.Gas, g.TakeOff, g.Component, Engine.Heat(g), m ?? "(未列於工法表)", g.Dest + (g.Spec.Length > 0 ? "  |  " + g.Spec : ""));
+        }
+        Log("讀取：" + Path.GetFileName(f) + "  →  " + drawing.Kind + "，機台碼 = " + drawing.ToolCode
+            + (drawing.ToolAlias != "" ? " (原 " + drawing.ToolAlias + ")" : "") + (drawing.Micap != "" ? "，MiCAP " + drawing.Micap : "") + "，共 " + drawing.Lines.Count + " 條管線");
+        foreach (var n in drawing.Notes) Log((n.StartsWith("PDF：") || n.StartsWith("繪圖 Excel") ? "" : "⚠ ") + n);
+        if (drawing.Lines.Count == 0) Log("⚠ 找不到管線 (可改拖入繪圖用 Excel，或手動在表格中輸入)");
+        RunLookup();
     }
 
     void OnKindChanged()
     {
         if (busy) return;
+        if (excelPath != null && drawing != null && drawing.Kind != Kind) { LoadExcelDrawing(excelPath, Kind); return; }
         tbAn2.Text = Engine.An2(Kind);
         tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind);
         if (lastCtl != null) tbInspect.Text = Fmt(Kind == "BG" ? lastCtl.BgDone : lastCtl.SgDone);
@@ -473,12 +499,12 @@ class MainForm : Form
 
     void RunLookup()
     {
-        if (drawing == null) return;
+        if (drawing == null && tbTool.Text.Trim() == "") return;
         string p = ResolveControl(); if (p == null) return;
         Cursor = Cursors.WaitCursor;
         try
         {
-            var r = ControlTable.Lookup(p, new[] { tbTool.Text.Trim(), drawing.ToolCode, drawing.ToolAlias, drawing.FileCode }, drawing.Micap, Log);
+            var r = drawing == null ? ControlTable.Lookup(p, new[] { tbTool.Text.Trim() }, null, Log) : ControlTable.Lookup(p, new[] { tbTool.Text.Trim(), drawing.ToolCode, drawing.ToolAlias, drawing.FileCode }, drawing.Micap, Log);
             lastCtl = r;
             if (r == null) { Log("⚠ 管控表「美光HOOK UP (裝機)」「美光FSR」都找不到 " + tbTool.Text + "，日期請手動輸入"); return; }
             Log("管控表 [" + r.Sheet + "] 第 " + r.Row + " 列：" + r.Detail);
@@ -510,7 +536,7 @@ class MainForm : Form
         grid.EndEdit();
         if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { Log("✖ 請先拖入 Checklist"); MessageBox.Show(this, "請先拖入 Checklist 範本", Text); return; }
         if (drawing == null && grid.Rows.Count <= 1) { Log("✖ 請先拖入單線圖"); MessageBox.Show(this, "請先拖入單線圖", Text); return; }
-        if (lastCtl == null && drawing != null && tbApply.Text == "" && tbInspect.Text == "") RunLookup();
+        if (lastCtl == null && tbApply.Text == "" && tbInspect.Text == "") RunLookup();
         bool b1, b2;
         var data = new ChecklistData
         {
