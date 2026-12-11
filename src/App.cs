@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
 
 static class Program
 {
-    public const string Version = "1.3";
+    public const string Version = "1.4";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -71,17 +71,115 @@ static class Engine
 }
 
 // ======================= UI 元件 =======================
+static class Ui
+{
+    public static float F = 1f;                       // DPI 倍率
+    public static int S(float v) { return (int)Math.Round(v * F); }
+    public static readonly Color Bg = Color.FromArgb(243, 245, 249);
+    public static readonly Color Accent = Color.FromArgb(47, 111, 237);
+    public static readonly Color Line = Color.FromArgb(214, 220, 230);
+    public static readonly Color Ink = Color.FromArgb(28, 36, 54);
+    public static readonly Color Sub = Color.FromArgb(96, 106, 126);
+    public static readonly Color Ok = Color.FromArgb(34, 150, 84);
+    public const string FontName = "Microsoft JhengHei UI";
+    public static GraphicsPath Round(RectangleF r, float rad)
+    {
+        var p = new GraphicsPath(); float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+        if (d <= 1) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+    }
+    public static Color ParentBg(Control c) { var p = c.Parent; while (p != null && (p.BackColor == Color.Transparent || p.BackColor.A < 255)) p = p.Parent; return p != null ? p.BackColor : Bg; }
+}
+
+// 圓角面板：子控制項放在 Padding 內側，四角留給圓角
+class RoundPanel : Panel
+{
+    public Color Fill = Color.White, Border = Ui.Line; public float Radius = 12, BorderWidth = 1f; public bool Dashed;
+    public RoundPanel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+    }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        float bw = BorderWidth * Ui.F;
+        var r = new RectangleF(bw / 2 + 0.5f, bw / 2 + 0.5f, Width - bw - 1.5f, Height - bw - 1.5f);
+        using (var path = Ui.Round(r, Radius * Ui.F))
+        {
+            using (var b = new SolidBrush(Fill)) g.FillPath(b, path);
+            if (Border.A > 0) using (var pen = new Pen(Border, bw)) { if (Dashed) pen.DashPattern = new float[] { 4, 3 }; g.DrawPath(pen, path); }
+        }
+        base.OnPaint(e);
+    }
+}
+
+// 圓角輸入框
+class RoundText : RoundPanel
+{
+    public readonly TextBox Box = new TextBox { BorderStyle = BorderStyle.None };
+    public RoundText(Color? fill = null)
+    {
+        Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
+        Controls.Add(Box); Cursor = Cursors.IBeam;
+        Box.Enter += (s, e) => { Border = Ui.Accent; BorderWidth = 1.6f; Invalidate(); };
+        Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
+        Click += (s, e) => Box.Focus();
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        int px = Ui.S(9); Box.Width = Math.Max(10, Width - px * 2);
+        Box.Location = new Point(px, Math.Max(1, (Height - Box.Height) / 2));
+    }
+    public override string Text { get { return Box.Text; } set { Box.Text = value; } }
+}
+
+// SG / BG 切換鈕 (圓角分段)
+class Segmented : Control
+{
+    public string[] Items = { "SG", "BG" }; int sel; public event EventHandler Changed;
+    public Segmented()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; Font = new Font(Ui.FontName, 10f, FontStyle.Bold);
+    }
+    public string Value
+    {
+        get { return Items[sel]; }
+        set { int i = Array.IndexOf(Items, value); if (i >= 0 && i != sel) { sel = i; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); } }
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { Value = Items[Math.Min(Items.Length - 1, e.X * Items.Length / Math.Max(1, Width))]; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (var p = Ui.Round(r, 8 * Ui.F)) { using (var b = new SolidBrush(Color.FromArgb(234, 238, 245))) g.FillPath(b, p); }
+        float w = r.Width / Items.Length, pad = 3 * Ui.F;
+        for (int i = 0; i < Items.Length; i++)
+        {
+            var cell = new RectangleF(r.X + w * i + pad, r.Y + pad, w - pad * 2, r.Height - pad * 2);
+            if (i == sel) using (var p = Ui.Round(cell, 6 * Ui.F)) using (var b = new SolidBrush(Ui.Accent)) g.FillPath(b, p);
+            TextRenderer.DrawText(g, Items[i], Font, Rectangle.Round(cell), i == sel ? Color.White : Ui.Sub, i == sel ? Ui.Accent : Color.FromArgb(234, 238, 245),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+}
+
 class DropCard : Control
 {
-    public string Title, Hint, FilePath, Badge; public string[] Exts; public Color Accent = Color.FromArgb(47, 111, 237);
+    public string Title, Hint, FilePath, Badge; public Color Accent = Ui.Accent;
     bool hover, dragOver;
     public event Action<string> FileChosen;
     public string Filter = "所有檔案|*.*";
+    static readonly Font TitleFont = new Font(Ui.FontName, 11.5f, FontStyle.Bold), BodyFont = new Font(Ui.FontName, 9.5f), BadgeFont = new Font(Ui.FontName, 10f, FontStyle.Bold);
     public DropCard()
     {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-        BackColor = Color.Transparent; Cursor = Cursors.Hand; AllowDrop = true;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; AllowDrop = true;
     }
+    public static int PreferredHeightFor() { return Ui.S(18) * 2 + TitleFont.Height + Ui.S(10) + BodyFont.Height * 2 + Ui.S(4); }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnDragEnter(DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effect = DragDropEffects.Copy; dragOver = true; Invalidate(); } }
@@ -97,58 +195,51 @@ class DropCard : Control
         using (var d = new OpenFileDialog { Filter = Filter })
             if (d.ShowDialog(FindForm()) == DialogResult.OK && FileChosen != null) FileChosen(d.FileName);
     }
-    public static GraphicsPath Round(RectangleF r, float rad)
-    {
-        var p = new GraphicsPath(); float d = rad * 2;
-        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
-    }
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        float s = g.DpiX / 96f;
-        var r = new RectangleF(1, 1, Width - 3, Height - 3);
+        var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
         bool has = !string.IsNullOrEmpty(FilePath);
-        Color fill = dragOver ? Color.FromArgb(232, 240, 255) : has ? Color.FromArgb(240, 249, 243) : hover ? Color.FromArgb(247, 249, 253) : Color.White;
-        Color border = dragOver ? Accent : has ? Color.FromArgb(46, 160, 90) : hover ? Color.FromArgb(150, 170, 210) : Color.FromArgb(200, 208, 220);
-        using (var path = Round(r, 12 * s))
+        Color fill = dragOver ? Color.FromArgb(232, 240, 255) : has ? Color.FromArgb(240, 250, 244) : hover ? Color.FromArgb(248, 250, 255) : Color.White;
+        Color border = dragOver ? Accent : has ? Ui.Ok : hover ? Color.FromArgb(150, 172, 215) : Color.FromArgb(205, 212, 224);
+        float bw = (has || dragOver ? 1.8f : 1.4f) * Ui.F;
+        var r = new RectangleF(bw / 2 + 0.5f, bw / 2 + 0.5f, Width - bw - 1.5f, Height - bw - 1.5f);
+        using (var path = Ui.Round(r, 14 * Ui.F))
         {
             using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-            using (var pen = new Pen(border, 1.6f * s)) { if (!has) pen.DashStyle = DashStyle.Dash; g.DrawPath(pen, path); }
+            using (var pen = new Pen(border, bw)) { if (!has && !dragOver) pen.DashPattern = new float[] { 4, 3 }; g.DrawPath(pen, path); }
         }
-        float pad = 14 * s;
-        // 圓形編號
-        var circle = new RectangleF(pad, pad, 26 * s, 26 * s);
-        using (var b = new SolidBrush(has ? Color.FromArgb(46, 160, 90) : Accent)) g.FillEllipse(b, circle);
-        using (var f = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold))
-        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            g.DrawString(has ? "✓" : Badge, f, Brushes.White, circle, sf);
-        using (var f = new Font("Microsoft JhengHei UI", 11.5f, FontStyle.Bold))
-        using (var b = new SolidBrush(Color.FromArgb(30, 40, 60)))
-            g.DrawString(Title, f, b, pad + 34 * s, pad + 1 * s);
-        var tr = new RectangleF(pad, pad + 36 * s, Width - pad * 2, Height - pad * 2 - 36 * s);
-        using (var f = new Font("Microsoft JhengHei UI", 9f))
-        using (var b = new SolidBrush(has ? Color.FromArgb(30, 90, 50) : Color.FromArgb(110, 120, 140)))
-        using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisPath })
-            g.DrawString(has ? Path.GetFileName(FilePath) + "\n" + Path.GetDirectoryName(FilePath) : Hint, f, b, tr, sf);
+        int pad = Ui.S(18);
+        int dia = Math.Max(TitleFont.Height, Ui.S(24));
+        var circle = new Rectangle(pad, pad, dia, dia);
+        using (var b = new SolidBrush(has ? Ui.Ok : Accent)) g.FillEllipse(b, circle);
+        TextRenderer.DrawText(g, has ? "✓" : Badge, BadgeFont, circle, Color.White, has ? Ui.Ok : Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        var tRect = new Rectangle(circle.Right + Ui.S(10), pad, Width - circle.Right - Ui.S(10) - pad, dia);
+        TextRenderer.DrawText(g, Title, TitleFont, tRect, Ui.Ink, fill, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        string l1, l2;
+        if (has) { l1 = Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
+        else { var parts = Hint.Split(new[] { '\n' }, 2); l1 = parts[0]; l2 = parts.Length > 1 ? parts[1] : ""; }
+        int y = pad + dia + Ui.S(10), lh = BodyFont.Height;
+        Color c1 = has ? Color.FromArgb(22, 100, 55) : Ui.Sub, c2 = has ? Color.FromArgb(90, 120, 100) : Color.FromArgb(130, 138, 155);
+        TextRenderer.DrawText(g, l1, has ? new Font(BodyFont, FontStyle.Bold) : BodyFont, new Rectangle(pad, y, Width - pad * 2, lh), c1, fill, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        TextRenderer.DrawText(g, l2, BodyFont, new Rectangle(pad, y + lh + Ui.S(2), Width - pad * 2, lh), c2, fill, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
     }
 }
 
 class FlatButton : Button
 {
-    public Color Base = Color.FromArgb(47, 111, 237);
+    public Color Base = Ui.Accent;
     public FlatButton()
     {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; ForeColor = Color.White; Cursor = Cursors.Hand;
-        Font = new Font("Microsoft JhengHei UI", 11f, FontStyle.Bold);
+        Font = new Font(Ui.FontName, 11f, FontStyle.Bold);
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent != null ? Parent.BackColor : BackColor);
-        float s = g.DpiX / 96f;
-        Color c = !Enabled ? Color.FromArgb(180, 188, 200) : ClientRectangle.Contains(PointToClient(Cursor.Position)) ? ControlPaint.Dark(Base, 0.05f) : Base;
-        using (var p = DropCard.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * s)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color c = !Enabled ? Color.FromArgb(196, 202, 214) : ClientRectangle.Contains(PointToClient(Cursor.Position)) ? ControlPaint.Dark(Base, 0.08f) : Base;
+        using (var p = Ui.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 10 * Ui.F)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
@@ -158,48 +249,56 @@ class FlatButton : Button
 class MainForm : Form
 {
     DropCard cardPdf, cardCk, cardCtl;
-    ComboBox cbKind; TextBox tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
+    Segmented cbKind; RoundText tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
     readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChecklistFiller", "settings.txt");
-    static readonly Font UiFont = new Font("Microsoft JhengHei UI", 10f);
+    static readonly Font UiFont = new Font(Ui.FontName, 10f);
 
     string[] startArgs;
+    static int S(float v) { return Ui.S(v); }
     public MainForm(string[] args)
     {
         startArgs = args ?? new string[0];
+        using (var g = CreateGraphics()) Ui.F = g.DpiX / 96f;
         Text = "Checklist 填表工具 v" + Program.Version;
-        Font = UiFont; AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
-        BackColor = Color.FromArgb(244, 246, 250); ClientSize = new Size(1040, 800); MinimumSize = new Size(900, 700);
-        StartPosition = FormStartPosition.CenterScreen; AllowDrop = true;
+        Font = UiFont; AutoScaleMode = AutoScaleMode.None;
+        BackColor = Ui.Bg; ClientSize = new Size(S(1060), S(820)); MinimumSize = new Size(S(920), S(720));
+        StartPosition = FormStartPosition.CenterScreen; AllowDrop = true; DoubleBuffered = true;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(18, 12, 18, 14) };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        int fieldH = Math.Max(S(34), UiFont.Height + S(14));
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(S(20), S(12), S(20), S(14)), BackColor = Ui.Bg };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(50)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, DropCard.PreferredHeightFor() + S(12)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 3 + S(14) + S(12) + S(12) + S(10)));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
         Controls.Add(root);
 
         // ---- 標題 ----
-        var head = new Panel { Dock = DockStyle.Fill };
-        head.Controls.Add(new Label { Text = "Checklist 填表工具", Font = new Font("Microsoft JhengHei UI", 17f, FontStyle.Bold), ForeColor = Color.FromArgb(25, 35, 60), AutoSize = true, Location = new Point(0, 4) });
-        head.Controls.Add(new Label { Text = "拖入 單線圖 + Checklist → 自動讀取管控表 → 寫入", ForeColor = Color.FromArgb(110, 120, 140), AutoSize = true, Location = new Point(250, 16) });
-        lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, LinkColor = Color.FromArgb(47, 111, 237), ActiveLinkColor = Color.FromArgb(30, 80, 200), LinkBehavior = LinkBehavior.HoverUnderline };
+        var head = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        var title = new Label { Text = "Checklist 填表工具", Font = new Font(Ui.FontName, 17f, FontStyle.Bold), ForeColor = Ui.Ink, AutoSize = true, Location = new Point(0, S(4)) };
+        var sub = new Label { Text = "拖入 單線圖 + Checklist → 自動讀取管控表 → 寫入", ForeColor = Ui.Sub, AutoSize = true };
+        head.Controls.Add(title); head.Controls.Add(sub);
+        lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, LinkColor = Ui.Accent, ActiveLinkColor = Color.FromArgb(30, 80, 200), LinkBehavior = LinkBehavior.HoverUnderline };
         lnkUpdate.LinkClicked += (s, e) => CheckUpdate(true);
         head.Controls.Add(lnkUpdate);
-        head.Resize += (s, e) => lnkUpdate.Location = new Point(head.Width - lnkUpdate.Width - 2, 16);
+        head.Layout += (s, e) =>
+        {
+            sub.Location = new Point(title.Right + S(14), title.Bottom - sub.Height - S(4));
+            lnkUpdate.Location = new Point(head.Width - lnkUpdate.Width - S(2), title.Bottom - lnkUpdate.Height - S(4));
+        };
         root.Controls.Add(head, 0, 0);
 
         // ---- 三張拖放卡 ----
         var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-        cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, 4, 10, 4), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
-        cardCk = new DropCard { Badge = "2", Title = "Checklist (xlsx)", Hint = "拖入或點擊選擇空白 Checklist\n(會記住上次使用的範本)", Dock = DockStyle.Fill, Margin = new Padding(5, 4, 5, 4), Filter = "Checklist|*.xlsx;*.xlsm" };
-        cardCtl = new DropCard { Badge = "3", Title = "工程管控表 (選填)", Hint = "未拖入時自動讀取：\n" + ControlTable.DefaultDir, Dock = DockStyle.Fill, Margin = new Padding(10, 4, 0, 4), Filter = "工程管控表|*.xlsx;*.xlsm" };
+        cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, S(4), S(8), S(6)), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
+        cardCk = new DropCard { Badge = "2", Title = "Checklist (xlsx)", Hint = "拖入或點擊選擇空白 Checklist\n會記住上次使用的範本", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
+        cardCtl = new DropCard { Badge = "3", Title = "工程管控表 (選填)", Hint = "未拖入時自動讀取：\n" + ControlTable.DefaultDir, Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
         cardPdf.FileChosen += f => LoadDrawing(f);
         cardCk.FileChosen += f => SetChecklist(f);
         cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.Invalidate(); RunLookup(); };
@@ -207,52 +306,61 @@ class MainForm : Form
         root.Controls.Add(cards, 0, 1);
 
         // ---- 欄位 ----
-        var box = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Margin = new Padding(0, 6, 0, 6), Padding = new Padding(12, 8, 12, 6) };
-        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 3 };
-        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92)); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
-        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92)); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
-        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
-        for (int i = 0; i < 3; i++) fl.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3f));
-        cbKind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-        cbKind.Items.AddRange(new object[] { "SG", "BG" }); cbKind.SelectedIndex = 0;
-        tbTool = new TextBox { Dock = DockStyle.Fill }; tbProject = new TextBox { Dock = DockStyle.Fill };
-        tbApply = new TextBox { Dock = DockStyle.Fill }; tbInspect = new TextBox { Dock = DockStyle.Fill };
-        tbAn2 = new TextBox { Dock = DockStyle.Fill, Text = "24HR" };
-        tbTo = new TextBox { Dock = DockStyle.Fill, BackColor = Color.FromArgb(255, 252, 230) };
+        var box = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0, S(4), 0, S(8)), Padding = new Padding(S(14), S(14), S(16), S(12)) };
+        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 4, BackColor = Color.White };
+        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
+        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
+        fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(140))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+        for (int i = 0; i < 3; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
+        fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        cbKind = new Segmented { Dock = DockStyle.Fill };
+        tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
+        tbAn2 = new RoundText { Text = "24HR" };
+        tbTo = new RoundText(Color.FromArgb(255, 251, 226));
+        tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
-        AddField(fl, 0, 2, "", new Label()); AddField(fl, 2, 2, "", new Label()); AddField(fl, 4, 2, "設備負責人/分機", tbTo);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Color.FromArgb(110, 120, 140), TextAlign = ContentAlignment.MiddleLeft, Text = "申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日 (TURN OVER)" };
+        AddField(fl, 4, 2, "設備負責人/分機", tbTo);
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 9f), Text = "申請日期 = PRE HOOK UP 會勘日\n會勘日期 = HOOK-UP 主機台/附屬設備 會勘日 (TURN OVER)", Margin = new Padding(S(6), 0, 0, 0) };
         fl.Controls.Add(lblCtl, 0, 2); fl.SetColumnSpan(lblCtl, 4);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
-        cbKind.SelectedIndexChanged += (s, e) => OnKindChanged();
-        tbTool.TextChanged += (s, e) => { if (!busy) tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind); };
+        cbKind.Changed += (s, e) => OnKindChanged();
+        tbTool.Box.TextChanged += (s, e) => { if (!busy) tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind); };
         // 手動輸入機台碼後，直接到管控表抓日期
         string toolAtEnter = "";
-        tbTool.Enter += (s, e) => toolAtEnter = tbTool.Text;
-        tbTool.Leave += (s, e) => { if (tbTool.Text.Trim() != "" && tbTool.Text != toolAtEnter) { lastCtl = null; RunLookup(); } };
-        tbTool.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; toolAtEnter = tbTool.Text; lastCtl = null; RunLookup(); } };
+        tbTool.Box.Enter += (s, e) => toolAtEnter = tbTool.Text;
+        tbTool.Box.Leave += (s, e) => { if (tbTool.Text.Trim() != "" && tbTool.Text != toolAtEnter) { lastCtl = null; RunLookup(); } };
+        tbTool.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; toolAtEnter = tbTool.Text; lastCtl = null; RunLookup(); } };
 
         // ---- 表格 ----
         grid = new DataGridView
         {
             Dock = DockStyle.Fill, BackgroundColor = Color.White, BorderStyle = BorderStyle.None, AllowUserToAddRows = true, AllowUserToDeleteRows = true,
-            RowHeadersWidth = 28, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.CellSelect,
-            EnableHeadersVisualStyles = false, ColumnHeadersHeight = 34, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-            GridColor = Color.FromArgb(225, 230, 238), Margin = new Padding(0, 0, 0, 6)
+            RowHeadersWidth = S(30), AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.CellSelect,
+            EnableHeadersVisualStyles = false, ColumnHeadersHeight = Math.Max(S(36), UiFont.Height + S(14)), ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            GridColor = Color.FromArgb(230, 234, 241), CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None, RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None
         };
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(232, 238, 248);
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
-        grid.RowTemplate.Height = 28;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.White;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Ui.Sub;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.White;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font(Ui.FontName, 9.5f, FontStyle.Bold);
+        grid.RowHeadersDefaultCellStyle.BackColor = Color.White;
+        grid.DefaultCellStyle.Font = new Font(Ui.FontName, 10f);
+        grid.DefaultCellStyle.ForeColor = Ui.Ink;
+        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(225, 235, 255);
+        grid.DefaultCellStyle.SelectionForeColor = Ui.Ink;
+        grid.DefaultCellStyle.Padding = new Padding(S(4), 0, S(4), 0);
+        grid.RowTemplate.Height = Math.Max(S(32), UiFont.Height + S(12));
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "gas", HeaderText = "氣體名稱 Gas Type", FillWeight = 16 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "take", HeaderText = "VMB stick Take-off No.", FillWeight = 22 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "comp", HeaderText = "Component", FillWeight = 16 });
-        var heat = new DataGridViewComboBoxColumn { Name = "heat", HeaderText = "加熱帶(Y/NA)", FillWeight = 10, FlatStyle = FlatStyle.Flat };
+        var heat = new DataGridViewComboBoxColumn { Name = "heat", HeaderText = "加熱帶(Y/NA)", FillWeight = 10, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
         heat.Items.AddRange("Y", "NA"); grid.Columns.Add(heat);
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "method", HeaderText = "氣體工法(參考)", FillWeight = 14, ReadOnly = true });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "dest", HeaderText = "圖面 POU / 管材", FillWeight = 26, ReadOnly = true });
-        foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Color.FromArgb(120, 128, 145);
+        foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Color.FromArgb(125, 133, 150);
         grid.DataError += (s, e) => { e.ThrowException = false; };
         grid.CellEndEdit += (s, e) =>
         {
@@ -263,16 +371,20 @@ class MainForm : Form
                 r.Cells["heat"].Value = MethodTable.IsHeat(m) ? "Y" : "NA";
             }
         };
-        root.Controls.Add(grid, 0, 3);
+        var gridBox = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0, 0, 0, S(8)), Padding = new Padding(S(8), S(8), S(8), S(10)) };
+        gridBox.Controls.Add(grid);
+        root.Controls.Add(gridBox, 0, 3);
 
-        tbLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(250, 251, 253), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Microsoft JhengHei UI", 9f) };
-        root.Controls.Add(tbLog, 0, 4);
+        tbLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, ForeColor = Color.FromArgb(55, 64, 82), BorderStyle = BorderStyle.None, Font = new Font(Ui.FontName, 9.5f) };
+        var logBox = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0), Padding = new Padding(S(14), S(10), S(8), S(10)) };
+        logBox.Controls.Add(tbLog);
+        root.Controls.Add(logBox, 0, 4);
 
         // ---- 按鈕 ----
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 8, 0, 0) };
-        btnWrite = new FlatButton { Text = "寫入", Size = new Size(160, 42) };
-        btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(120, 42), Base = Color.FromArgb(46, 160, 90), Enabled = false };
-        btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(120, 42), Base = Color.FromArgb(108, 117, 135), Enabled = false };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
+        btnWrite = new FlatButton { Text = "寫入", Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
+        btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(S(128), S(44)), Base = Ui.Ok, Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
+        btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(S(128), S(44)), Base = Color.FromArgb(108, 117, 135), Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnWrite.Click += (s, e) => DoWrite();
         btnOpen.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start(lastOutput); };
         btnFolder.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastOutput + "\""); };
@@ -282,7 +394,7 @@ class MainForm : Form
         // 整個視窗都可拖放
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) => { var fs = e.Data.GetData(DataFormats.FileDrop) as string[]; if (fs != null) foreach (var f in fs) RouteFile(f); };
-        foreach (Control c in new Control[] { grid, tbLog, box, head })
+        foreach (Control c in new Control[] { grid, tbLog, box, fl, head, gridBox, logBox })
         {
             c.AllowDrop = true;
             c.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
@@ -293,12 +405,12 @@ class MainForm : Form
         FormClosing += (s, e) => SaveSettings();
     }
 
-    string Kind { get { return cbKind.SelectedItem as string ?? "SG"; } }
+    string Kind { get { return cbKind.Value; } }
 
     void AddField(TableLayoutPanel t, int col, int row, string label, Control c)
     {
-        var l = new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Color.FromArgb(70, 80, 100), Margin = new Padding(0, 0, 6, 0) };
-        c.Margin = new Padding(0, 5, 14, 5);
+        var l = new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Sub, Margin = new Padding(0, 0, S(8), 0) };
+        c.Dock = DockStyle.Fill; c.Margin = new Padding(0, S(5), S(14), S(5));
         t.Controls.Add(l, col, row); t.Controls.Add(c, col + 1, row);
     }
 
@@ -335,7 +447,7 @@ class MainForm : Form
             catch { }
         }) { IsBackground = true }.Start();
     }
-    void RelayoutLink() { lnkUpdate.Location = new Point(lnkUpdate.Parent.Width - lnkUpdate.Width - 2, 16); }
+    void RelayoutLink() { lnkUpdate.Parent.PerformLayout(); }
     void AskUpdate(Updater.Info info)
     {
         string msg = "發現新版本 v" + info.Version + "（目前 v" + Program.Version + "）" + (string.IsNullOrEmpty(info.Notes) ? "" : "\n\n" + info.Notes) + "\n\n要立即更新並重新啟動嗎？";
@@ -442,7 +554,7 @@ class MainForm : Form
         drawing = d; lastCtl = null;
         cardPdf.FilePath = f; cardPdf.Invalidate();
         busy = true;
-        cbKind.SelectedItem = drawing.Kind;
+        cbKind.Value = drawing.Kind;
         tbTool.Text = drawing.ToolCode;
         tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
         tbAn2.Text = Engine.An2(drawing.Kind);
