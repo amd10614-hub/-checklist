@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
 
 static class Program
 {
-    public const string Version = "1.4";
+    public const string Version = "1.5";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -170,6 +170,8 @@ class Segmented : Control
 class DropCard : Control
 {
     public string Title, Hint, FilePath, Badge; public Color Accent = Ui.Accent;
+    public bool IsDefault; public string DefaultNote = "";   // 預設檔 → 黃色
+    static readonly Color Warn = Color.FromArgb(214, 150, 0);
     bool hover, dragOver;
     public event Action<string> FileChosen;
     public string Filter = "所有檔案|*.*";
@@ -198,9 +200,10 @@ class DropCard : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
-        bool has = !string.IsNullOrEmpty(FilePath);
-        Color fill = dragOver ? Color.FromArgb(232, 240, 255) : has ? Color.FromArgb(240, 250, 244) : hover ? Color.FromArgb(248, 250, 255) : Color.White;
-        Color border = dragOver ? Accent : has ? Ui.Ok : hover ? Color.FromArgb(150, 172, 215) : Color.FromArgb(205, 212, 224);
+        bool has = !string.IsNullOrEmpty(FilePath), def = has && IsDefault;
+        Color fill = dragOver ? Color.FromArgb(232, 240, 255) : def ? Color.FromArgb(255, 248, 219) : has ? Color.FromArgb(240, 250, 244) : hover ? Color.FromArgb(248, 250, 255) : Color.White;
+        Color border = dragOver ? Accent : def ? Color.FromArgb(232, 178, 40) : has ? Ui.Ok : hover ? Color.FromArgb(150, 172, 215) : Color.FromArgb(205, 212, 224);
+        Color mark = def ? Warn : has ? Ui.Ok : Accent;
         float bw = (has || dragOver ? 1.8f : 1.4f) * Ui.F;
         var r = new RectangleF(bw / 2 + 0.5f, bw / 2 + 0.5f, Width - bw - 1.5f, Height - bw - 1.5f);
         using (var path = Ui.Round(r, 14 * Ui.F))
@@ -211,15 +214,24 @@ class DropCard : Control
         int pad = Ui.S(18);
         int dia = Math.Max(TitleFont.Height, Ui.S(24));
         var circle = new Rectangle(pad, pad, dia, dia);
-        using (var b = new SolidBrush(has ? Ui.Ok : Accent)) g.FillEllipse(b, circle);
-        TextRenderer.DrawText(g, has ? "✓" : Badge, BadgeFont, circle, Color.White, has ? Ui.Ok : Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        var tRect = new Rectangle(circle.Right + Ui.S(10), pad, Width - circle.Right - Ui.S(10) - pad, dia);
+        using (var b = new SolidBrush(mark)) g.FillEllipse(b, circle);
+        TextRenderer.DrawText(g, has ? "✓" : Badge, BadgeFont, circle, Color.White, mark, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        int tagW = 0;
+        if (def)
+        {
+            var tsz = TextRenderer.MeasureText("預設", BadgeFont); tagW = tsz.Width + Ui.S(14);
+            var tag = new Rectangle(Width - pad - tagW, pad + (dia - tsz.Height - Ui.S(4)) / 2, tagW, tsz.Height + Ui.S(4));
+            using (var tp = Ui.Round(tag, tag.Height / 2f / Ui.F)) using (var b = new SolidBrush(Warn)) g.FillPath(b, tp);
+            TextRenderer.DrawText(g, "預設", BadgeFont, tag, Color.White, Warn, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+        var tRect = new Rectangle(circle.Right + Ui.S(10), pad, Width - circle.Right - Ui.S(10) - pad - (tagW > 0 ? tagW + Ui.S(6) : 0), dia);
         TextRenderer.DrawText(g, Title, TitleFont, tRect, Ui.Ink, fill, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         string l1, l2;
-        if (has) { l1 = Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
+        if (def) { l1 = Path.GetFileName(FilePath); l2 = DefaultNote != "" ? DefaultNote : Path.GetDirectoryName(FilePath); }
+        else if (has) { l1 = Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
         else { var parts = Hint.Split(new[] { '\n' }, 2); l1 = parts[0]; l2 = parts.Length > 1 ? parts[1] : ""; }
         int y = pad + dia + Ui.S(10), lh = BodyFont.Height;
-        Color c1 = has ? Color.FromArgb(22, 100, 55) : Ui.Sub, c2 = has ? Color.FromArgb(90, 120, 100) : Color.FromArgb(130, 138, 155);
+        Color c1 = def ? Color.FromArgb(120, 82, 0) : has ? Color.FromArgb(22, 100, 55) : Ui.Sub, c2 = def ? Color.FromArgb(150, 115, 40) : has ? Color.FromArgb(90, 120, 100) : Color.FromArgb(130, 138, 155);
         TextRenderer.DrawText(g, l1, has ? new Font(BodyFont, FontStyle.Bold) : BodyFont, new Rectangle(pad, y, Width - pad * 2, lh), c1, fill, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         TextRenderer.DrawText(g, l2, BodyFont, new Rectangle(pad, y + lh + Ui.S(2), Width - pad * 2, lh), c2, fill, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
     }
@@ -281,7 +293,7 @@ class MainForm : Form
         // ---- 標題 ----
         var head = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
         var title = new Label { Text = "Checklist 填表工具", Font = new Font(Ui.FontName, 17f, FontStyle.Bold), ForeColor = Ui.Ink, AutoSize = true, Location = new Point(0, S(4)) };
-        var sub = new Label { Text = "拖入 單線圖 + Checklist → 自動讀取管控表 → 寫入", ForeColor = Ui.Sub, AutoSize = true };
+        var sub = new Label { Text = "拖入單線圖 → 自動讀取管控表 → 輸出 Checklist", ForeColor = Ui.Sub, AutoSize = true };
         head.Controls.Add(title); head.Controls.Add(sub);
         lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, LinkColor = Ui.Accent, ActiveLinkColor = Color.FromArgb(30, 80, 200), LinkBehavior = LinkBehavior.HoverUnderline };
         lnkUpdate.LinkClicked += (s, e) => CheckUpdate(true);
@@ -297,11 +309,11 @@ class MainForm : Form
         var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, S(4), S(8), S(6)), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
-        cardCk = new DropCard { Badge = "2", Title = "Checklist (xlsx)", Hint = "拖入或點擊選擇空白 Checklist\n會記住上次使用的範本", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
-        cardCtl = new DropCard { Badge = "3", Title = "工程管控表 (選填)", Hint = "未拖入時自動讀取：\n" + ControlTable.DefaultDir, Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
+        cardCk = new DropCard { Badge = "2", Title = "Checklist 範本", Hint = "尚未設定預設檔\n拖入空白 Checklist 設為預設檔", DefaultNote = "拖入可更換預設檔", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
+        cardCtl = new DropCard { Badge = "3", Title = "工程管控表", Hint = "找不到預設管控表，請拖入\n" + ControlTable.DefaultDir, DefaultNote = "自動讀取最新版，拖入可改用其他檔案", Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
         cardPdf.FileChosen += f => LoadDrawing(f);
         cardCk.FileChosen += f => SetChecklist(f);
-        cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.Invalidate(); RunLookup(); };
+        cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); };
         cards.Controls.Add(cardPdf, 0, 0); cards.Controls.Add(cardCk, 1, 0); cards.Controls.Add(cardCtl, 2, 0);
         root.Controls.Add(cards, 0, 1);
 
@@ -382,7 +394,7 @@ class MainForm : Form
 
         // ---- 按鈕 ----
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
-        btnWrite = new FlatButton { Text = "寫入", Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
+        btnWrite = new FlatButton { Text = "輸出檔案", Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
         btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(S(128), S(44)), Base = Ui.Ok, Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(S(128), S(44)), Base = Color.FromArgb(108, 117, 135), Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnWrite.Click += (s, e) => DoWrite();
@@ -475,6 +487,7 @@ class MainForm : Form
         catch (Exception ex) { Log("讀取氣體工法表失敗，改用內建：" + ex.Message); }
         Log("氣體工法表：" + MethodTable.Source + " (" + MethodTable.Map.Count + " 種氣體)");
         LoadSettings();
+        FindDefaultControlAsync();
         CheckUpdate(false);
         // 拖檔案到 exe 圖示上開啟
         foreach (var a in startArgs.Where(File.Exists).OrderBy(a => a.ToLowerInvariant().EndsWith(".pdf") ? 1 : 0)) RouteFile(a);
@@ -489,7 +502,7 @@ class MainForm : Form
             {
                 int i = line.IndexOf('='); if (i < 0) continue; string k = line.Substring(0, i), v = line.Substring(i + 1);
                 if (k == "to") tbTo.Text = v;
-                if (k == "checklist" && File.Exists(v)) { cardCk.FilePath = v; cardCk.Invalidate(); Log("沿用上次 Checklist 範本：" + Path.GetFileName(v)); }
+                if (k == "checklist" && File.Exists(v)) { cardCk.FilePath = v; cardCk.IsDefault = true; cardCk.Invalidate(); Log("預設 Checklist：" + Path.GetFileName(v)); }
             }
         }
         catch { }
@@ -515,13 +528,13 @@ class MainForm : Form
             var x = new XlsxReader(f);
             if (x.SheetNames.Any(n => n.ToLowerInvariant().Contains("supervisor"))) { SetChecklist(f); return; }
             if (TumsExcel.IsTums(x)) { LoadExcelDrawing(f, null); return; }
-            if (x.SheetNames.Any(n => n.ToUpperInvariant().Contains("HOOK UP") || n.Contains("FSR"))) { controlPath = f; cardCtl.FilePath = f; cardCtl.Invalidate(); RunLookup(); return; }
+            if (x.SheetNames.Any(n => n.ToUpperInvariant().Contains("HOOK UP") || n.Contains("FSR"))) { controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); return; }
             Log("無法判斷檔案用途：" + Path.GetFileName(f));
         }
         catch (Exception ex) { Log("讀取失敗：" + ex.Message); }
     }
 
-    void SetChecklist(string f) { cardCk.FilePath = f; cardCk.Invalidate(); Log("Checklist：" + Path.GetFileName(f)); SaveSettings(); }
+    void SetChecklist(string f) { cardCk.FilePath = f; cardCk.IsDefault = true; cardCk.Invalidate(); Log("已更換預設 Checklist：" + Path.GetFileName(f)); SaveSettings(); }
 
     void LoadDrawing(string f)
     {
@@ -595,13 +608,28 @@ class MainForm : Form
     ControlResult lastCtl;
     static string Fmt(DateTime? d) { return d == null ? "" : d.Value.ToString("yyyy/MM/dd"); }
 
+    void ShowDefaultControl(string f)
+    {
+        if (f == null || (!string.IsNullOrEmpty(controlPath) && !cardCtl.IsDefault)) return;
+        controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = true; cardCtl.Invalidate();
+    }
+    // 啟動時在背景找預設管控表 (網路磁碟可能較慢)
+    void FindDefaultControlAsync()
+    {
+        new System.Threading.Thread(() =>
+        {
+            string f = null; try { f = ControlTable.FindLatest(ControlTable.DefaultDir); } catch { }
+            try { BeginInvoke((MethodInvoker)(() => { if (f != null) { ShowDefaultControl(f); Log("預設管控表：" + Path.GetFileName(f)); } else Log("⚠ 找不到 " + ControlTable.DefaultDir + " 內的「后里美光-工程管控表-」，請拖入管控表"); })); } catch { }
+        }) { IsBackground = true }.Start();
+    }
+
     string ResolveControl()
     {
         if (!string.IsNullOrEmpty(controlPath) && File.Exists(controlPath)) return controlPath;
         try
         {
             var f = ControlTable.FindLatest(ControlTable.DefaultDir);
-            if (f != null) { Log("自動讀取管控表：" + Path.GetFileName(f)); return f; }
+            if (f != null) { ShowDefaultControl(f); Log("自動讀取管控表：" + Path.GetFileName(f)); return f; }
             Log("⚠ 找不到預設資料夾內的「后里美光-工程管控表-」，請拖入管控表");
         }
         catch (Exception ex) { Log("⚠ 無法存取 " + ControlTable.DefaultDir + "：" + ex.Message); }
@@ -669,23 +697,29 @@ class MainForm : Form
         if (data.Lines.Count == 0) { Log("✖ 沒有可寫入的管線"); return; }
         if (string.IsNullOrEmpty(data.ToExt)) Log("⚠ 設備負責人/分機 未填");
 
-        string dir = Path.GetDirectoryName(cardCk.FilePath);
-        string name = Regex.Replace(data.Project, @"[^\p{L}\p{N} ._\-]", "_");
-        if (name == "") name = "Checklist";
-        string outp = Path.Combine(dir, name + ".xlsx"); int n = 2;
-        while (File.Exists(outp) || string.Equals(outp, cardCk.FilePath, StringComparison.OrdinalIgnoreCase)) outp = Path.Combine(dir, name + "_" + n++ + ".xlsx");
+        // 檔名：機台碼-SG/BG-Checklist.xlsx，存在單線圖同一資料夾 (沒有單線圖時存在 Checklist 範本旁)
+        string dir = !string.IsNullOrEmpty(cardPdf.FilePath) && File.Exists(cardPdf.FilePath) ? Path.GetDirectoryName(cardPdf.FilePath) : Path.GetDirectoryName(cardCk.FilePath);
+        string tool = Regex.Replace(data.Tool, @"[^\p{L}\p{N}._\-]", "_"); if (tool == "") tool = "未命名";
+        string outp = Path.Combine(dir, tool + "-" + Kind + "-Checklist.xlsx");
+        if (string.Equals(outp, cardCk.FilePath, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show(this, "輸出檔名與 Checklist 範本相同，請改用別的範本檔名", Text); return; }
+        if (File.Exists(outp))
+        {
+            try { using (File.Open(outp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+            catch (IOException) { MessageBox.Show(this, Path.GetFileName(outp) + " 正在被開啟 (例如 Excel)，請先關閉再輸出", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            Log("覆蓋舊檔：" + Path.GetFileName(outp));
+        }
         Cursor = Cursors.WaitCursor;
         try
         {
             ChecklistWriter.Write(cardCk.FilePath, outp, data, Log);
             lastOutput = outp; btnOpen.Enabled = btnFolder.Enabled = true; btnOpen.Invalidate(); btnFolder.Invalidate();
-            Log("✔ 已寫入：" + outp);
+            Log("✔ 已輸出：" + outp);
             SaveSettings();
         }
         catch (Exception ex)
         {
-            Log("✖ 寫入失敗：" + ex.Message);
-            MessageBox.Show(this, "寫入失敗：" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Log("✖ 輸出失敗：" + ex.Message);
+            MessageBox.Show(this, "輸出失敗：" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { Cursor = Cursors.Default; }
     }
