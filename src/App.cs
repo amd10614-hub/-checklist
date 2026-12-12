@@ -50,10 +50,25 @@ static class Engine
     public static string An2(string kind) { return kind == "BG" ? "2HR" : "24HR"; }
     public static string Heat(GasLine g) { return MethodTable.IsHeat(MethodTable.Lookup(g.Gas)) || g.SpecHasHeat ? "Y" : "NA"; }
 
+    // 同一個 port (Take-off No.) 有多條管線時只保留第一條；NA 不合併
+    public static List<GasLine> DedupePorts(List<GasLine> lines, Action<string> log)
+    {
+        var res = new List<GasLine>(); var seen = new Dictionary<string, GasLine>();
+        foreach (var g in lines)
+        {
+            string k = Regex.Replace((g.TakeOff ?? "").ToUpperInvariant(), @"\s+", "");
+            if (k == "" || k == "NA") { res.Add(g); continue; }
+            GasLine first;
+            if (seen.TryGetValue(k, out first)) { log("同一 port " + g.TakeOff + "：只填第一行 (" + first.Gas + " → " + first.Component + ")，略過 " + g.Gas + " → " + g.Component); continue; }
+            seen[k] = g; res.Add(g);
+        }
+        return res;
+    }
+
     public static ChecklistData Build(DrawingInfo di, string controlPath, string toExt, Action<string> log)
     {
         var d = new ChecklistData { Tool = di.ToolCode, ToExt = toExt, An2Source = An2(di.Kind) };
-        foreach (var g in di.Lines) { g.Heating = Heat(g); d.Lines.Add(g); }
+        foreach (var g in DedupePorts(di.Lines, log)) { g.Heating = Heat(g); d.Lines.Add(g); }
         if (!string.IsNullOrEmpty(controlPath))
         {
             var r = ControlTable.Lookup(controlPath, new[] { di.ToolCode, di.ToolAlias, di.FileCode }, di.Micap, log);
@@ -648,6 +663,7 @@ class MainForm : Form
         tbAn2.Text = Engine.An2(drawing.Kind);
         tbApply.Text = ""; tbInspect.Text = "";
         busy = false;
+        drawing.Lines = Engine.DedupePorts(drawing.Lines, Log);
         grid.Rows.Clear();
         foreach (var g in drawing.Lines)
         {
