@@ -17,8 +17,8 @@ class GasLine
     public string FlowPressure()
     {
         var parts = new System.Collections.Generic.List<string>();
-        if (Flow != "") parts.Add("流量 " + Flow);
         if (Pressure != "") parts.Add("壓力 " + Pressure);
+        if (Flow != "") parts.Add("流量 " + Flow);
         return parts.Count == 0 ? "(圖面無標示)" : string.Join("   ", parts);
     }
     public bool SpecHasHeat;

@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
 
 static class Program
 {
-    public const string Version = "1.7";
+    public const string Version = "1.8";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -380,7 +380,7 @@ class MainForm : Form
         var heat = new DataGridViewComboBoxColumn { Name = "heat", HeaderText = "加熱帶(Y/NA)", FillWeight = 10, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
         heat.Items.AddRange("Y", "NA"); grid.Columns.Add(heat);
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "method", HeaderText = "氣體工法(參考)", FillWeight = 14, ReadOnly = true });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "dest", HeaderText = "圖面 流量 / 壓力", FillWeight = 26, ReadOnly = true });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "dest", HeaderText = "圖面 壓力 / 流量", FillWeight = 26, ReadOnly = true });
         foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Color.FromArgb(125, 133, 150);
         grid.DataError += (s, e) => { e.ThrowException = false; };
         grid.CellEndEdit += (s, e) =>
