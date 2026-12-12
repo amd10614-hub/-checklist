@@ -1,4 +1,4 @@
-1.5
+1.6
 Checklist填表工具.exe
-Checklist 範本、工程管控表為預設檔時卡片顯示黃色＋「預設」
-「寫入」改為「輸出檔案」，檔名：機台碼-SG/BG-Checklist.xlsx，存在單線圖同一資料夾
+內建 Checklist 母版，不用再拖入 Checklist
+卡片右鍵可「恢復內建母版」或「另存母版到…」

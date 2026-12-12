@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
 
 static class Program
 {
-    public const string Version = "1.5";
+    public const string Version = "1.6";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -309,10 +309,19 @@ class MainForm : Form
         var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, S(4), S(8), S(6)), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
-        cardCk = new DropCard { Badge = "2", Title = "Checklist 範本", Hint = "尚未設定預設檔\n拖入空白 Checklist 設為預設檔", DefaultNote = "拖入可更換預設檔", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
+        cardCk = new DropCard { Badge = "2", Title = "Checklist 範本", Hint = "沒有母版\n拖入空白 Checklist 設為預設檔", DefaultNote = "內建母版，拖入可更換", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
         cardCtl = new DropCard { Badge = "3", Title = "工程管控表", Hint = "找不到預設管控表，請拖入\n" + ControlTable.DefaultDir, DefaultNote = "自動讀取最新版，拖入可改用其他檔案", Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
         cardPdf.FileChosen += f => LoadDrawing(f);
         cardCk.FileChosen += f => SetChecklist(f);
+        var ckMenu = new ContextMenuStrip();
+        ckMenu.Items.Add("恢復內建母版", null, (s, e) => UseMaster(true));
+        ckMenu.Items.Add("另存母版到…", null, (s, e) =>
+        {
+            string m = Master.Extract(); if (m == null) return;
+            using (var d = new SaveFileDialog { FileName = Master.DisplayName, Filter = "Excel|*.xlsx" })
+                if (d.ShowDialog(this) == DialogResult.OK) { File.Copy(m, d.FileName, true); File.SetAttributes(d.FileName, FileAttributes.Normal); Log("母版已另存：" + d.FileName); }
+        });
+        cardCk.ContextMenuStrip = ckMenu;
         cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); };
         cards.Controls.Add(cardPdf, 0, 0); cards.Controls.Add(cardCk, 1, 0); cards.Controls.Add(cardCtl, 2, 0);
         root.Controls.Add(cards, 0, 1);
@@ -497,22 +506,37 @@ class MainForm : Form
     {
         try
         {
-            if (!File.Exists(settingsFile)) return;
-            foreach (var line in File.ReadAllLines(settingsFile, Encoding.UTF8))
-            {
-                int i = line.IndexOf('='); if (i < 0) continue; string k = line.Substring(0, i), v = line.Substring(i + 1);
-                if (k == "to") tbTo.Text = v;
-                if (k == "checklist" && File.Exists(v)) { cardCk.FilePath = v; cardCk.IsDefault = true; cardCk.Invalidate(); Log("預設 Checklist：" + Path.GetFileName(v)); }
-            }
+            if (File.Exists(settingsFile))
+                foreach (var line in File.ReadAllLines(settingsFile, Encoding.UTF8))
+                {
+                    int i = line.IndexOf('='); if (i < 0) continue; string k = line.Substring(0, i), v = line.Substring(i + 1);
+                    if (k == "to") tbTo.Text = v;
+                    if (k == "checklist" && File.Exists(v) && !Master.IsMaster(v)) { cardCk.FilePath = v; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("預設 Checklist (自訂)：" + Path.GetFileName(v)); }
+                }
         }
         catch { }
+        if (string.IsNullOrEmpty(cardCk.FilePath)) UseMaster(false);
+    }
+
+    // 使用內建母版
+    void UseMaster(bool save)
+    {
+        try
+        {
+            string m = Master.Extract();
+            if (m == null) { Log("⚠ 此版本沒有內建 Checklist 母版，請拖入 Checklist"); return; }
+            cardCk.FilePath = m; cardCk.IsDefault = true; cardCk.DefaultNote = "內建母版，拖入可更換"; cardCk.Invalidate();
+            Log("預設 Checklist：內建母版");
+            if (save) SaveSettings();
+        }
+        catch (Exception ex) { Log("✖ 母版載入失敗：" + ex.Message); }
     }
     void SaveSettings()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
-            File.WriteAllLines(settingsFile, new[] { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", ""), "checklist=" + (cardCk.FilePath ?? "") }, Encoding.UTF8);
+            File.WriteAllLines(settingsFile, new[] { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", ""), "checklist=" + (Master.IsMaster(cardCk.FilePath) ? "" : cardCk.FilePath ?? "") }, Encoding.UTF8);
         }
         catch { }
     }
@@ -534,7 +558,7 @@ class MainForm : Form
         catch (Exception ex) { Log("讀取失敗：" + ex.Message); }
     }
 
-    void SetChecklist(string f) { cardCk.FilePath = f; cardCk.IsDefault = true; cardCk.Invalidate(); Log("已更換預設 Checklist：" + Path.GetFileName(f)); SaveSettings(); }
+    void SetChecklist(string f) { cardCk.FilePath = f; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("已更換預設 Checklist：" + Path.GetFileName(f)); SaveSettings(); }
 
     void LoadDrawing(string f)
     {
@@ -699,7 +723,8 @@ class MainForm : Form
 
         // 檔名：機台碼-SG/BG-Checklist.xlsx，存在單線圖同一資料夾 (沒有單線圖時存在 Checklist 範本旁)
         // TODO(待修正)：存檔位置待確認，見 TODO.md
-        string dir = !string.IsNullOrEmpty(cardPdf.FilePath) && File.Exists(cardPdf.FilePath) ? Path.GetDirectoryName(cardPdf.FilePath) : Path.GetDirectoryName(cardCk.FilePath);
+        string dir = !string.IsNullOrEmpty(cardPdf.FilePath) && File.Exists(cardPdf.FilePath) ? Path.GetDirectoryName(cardPdf.FilePath)
+            : Master.IsMaster(cardCk.FilePath) ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : Path.GetDirectoryName(cardCk.FilePath);
         string tool = Regex.Replace(data.Tool, @"[^\p{L}\p{N}._\-]", "_"); if (tool == "") tool = "未命名";
         string outp = Path.Combine(dir, tool + "-" + Kind + "-Checklist.xlsx");
         if (string.Equals(outp, cardCk.FilePath, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show(this, "輸出檔名與 Checklist 範本相同，請改用別的範本檔名", Text); return; }
