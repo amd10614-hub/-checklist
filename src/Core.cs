@@ -577,7 +577,13 @@ static class ChecklistWriter
                 if (txt != null && txt.Contains("填寫說明")) { lastRow = rn - 1; break; }
             }
             int cap = lastRow - FirstRow + 1;
-            if (data.Lines.Count > cap) log("⚠ 管線數 " + data.Lines.Count + " 超過表格列數 " + cap + "，只寫入前 " + cap + " 筆");
+            if (data.Lines.Count > cap)
+            {
+                int add = data.Lines.Count - cap;
+                InsertRows(z, sheetPath, xd, lastRow, add);
+                log("管線 " + data.Lines.Count + " 條，表格原有 " + cap + " 列，已自動新增 " + add + " 列 (格式與原本相同)");
+                lastRow += add; cap += add;
+            }
 
             SetStr(sd, "E3", data.Project);
             SetDate(sd, "AN3", data.ApplyDate);
@@ -623,6 +629,107 @@ static class ChecklistWriter
             using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
                 xd.Save(w);
         }
+    }
+
+    // ---- 在 afterRow 之後插入 n 列：複製 afterRow-1 那一列 (含預先打好的文字、格式、列高、合併儲存格)，下方內容全部往下移 ----
+    static readonly Regex rxRef = new Regex(@"^(\$?)([A-Z]{1,3})(\$?)(\d+)$");
+    static string ShiftRef(string r, int after, int n)
+    {
+        var m = rxRef.Match(r); if (!m.Success) return r;
+        int row = int.Parse(m.Groups[4].Value); if (row > after) row += n;
+        return m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + row;
+    }
+    static string ShiftRange(string range, int after, int n)
+    {
+        return string.Join(" ", range.Split(' ').Select(part => string.Join(":", part.Split(':').Select(x => ShiftRef(x, after, n)))));
+    }
+    static void InsertRows(ZipArchive z, string sheetPath, XDocument xd, int after, int n)
+    {
+        var root = xd.Root; var sd = root.Element(X("sheetData"));
+        int tplRow = after - 1;
+        // 1. 下方列往下移
+        foreach (var r in sd.Elements(X("row")).ToList())
+        {
+            int rn = (int)r.Attribute("r"); if (rn <= after) continue;
+            r.SetAttributeValue("r", rn + n);
+            foreach (var c in r.Elements(X("c"))) c.SetAttributeValue("r", ShiftRef((string)c.Attribute("r"), after, n));
+        }
+        // 2. 合併儲存格
+        var mcs = root.Element(X("mergeCells"));
+        var tplMerges = new List<string>();
+        if (mcs != null)
+        {
+            foreach (var mc in mcs.Elements(X("mergeCell")))
+            {
+                string rf = (string)mc.Attribute("ref");
+                var parts = rf.Split(':');
+                if (parts.Length == 2 && RowOf(parts[0]) == tplRow && RowOf(parts[1]) == tplRow) tplMerges.Add(rf);
+                mc.SetAttributeValue("ref", ShiftRange(rf, after, n));
+            }
+        }
+        // 3. 複製範本列
+        var tpl = sd.Elements(X("row")).FirstOrDefault(r => (int)r.Attribute("r") == tplRow);
+        var anchor = sd.Elements(X("row")).FirstOrDefault(r => (int)r.Attribute("r") == after);
+        for (int i = n; i >= 1; i--)
+        {
+            int nr = after + i;
+            var clone = tpl != null ? new XElement(tpl) : new XElement(X("row"));
+            clone.SetAttributeValue("r", nr);
+            foreach (var c in clone.Elements(X("c")))
+            {
+                string cr = (string)c.Attribute("r"); var m = rxRef.Match(cr);
+                c.SetAttributeValue("r", m.Groups[2].Value + nr);
+                var f = c.Element(X("f")); if (f != null) { f.Remove(); var v = c.Element(X("v")); if (v != null) v.Remove(); }
+            }
+            if (anchor != null) anchor.AddAfterSelf(clone); else sd.Add(clone);
+            if (mcs != null)
+                foreach (var rf in tplMerges)
+                {
+                    var parts = rf.Split(':');
+                    mcs.Add(new XElement(X("mergeCell"), new XAttribute("ref", Regex.Replace(parts[0], @"\d+", nr.ToString()) + ":" + Regex.Replace(parts[1], @"\d+", nr.ToString()))));
+                }
+        }
+        if (mcs != null) mcs.SetAttributeValue("count", mcs.Elements(X("mergeCell")).Count());
+        // 4. dimension / 其他範圍屬性
+        var dim = root.Element(X("dimension")); if (dim != null) dim.SetAttributeValue("ref", ShiftRange((string)dim.Attribute("ref"), after, n));
+        foreach (var e in root.Descendants().Where(e => e.Name.LocalName == "dataValidation" || e.Name.LocalName == "conditionalFormatting" || e.Name.LocalName == "hyperlink"))
+        {
+            var a = e.Attribute("sqref") ?? e.Attribute("ref"); if (a != null) a.Value = ShiftRange(a.Value, after, n);
+        }
+        // 5. 圖片位置 (drawing 錨點，列為 0 起算)
+        var relsPath = Path.GetDirectoryName(sheetPath).Replace('\\', '/') + "/_rels/" + Path.GetFileName(sheetPath) + ".rels";
+        var relEntry = z.GetEntry(relsPath);
+        if (relEntry != null)
+        {
+            XDocument rels; using (var st = relEntry.Open()) rels = XDocument.Load(st);
+            foreach (var rel in rels.Root.Elements().Where(r => ((string)r.Attribute("Type") ?? "").EndsWith("/drawing")))
+            {
+                string target = (string)rel.Attribute("Target");
+                string dpath = target.StartsWith("/") ? target.Substring(1) : NormPath(Path.GetDirectoryName(sheetPath).Replace('\\', '/') + "/" + target);
+                var de = z.GetEntry(dpath); if (de == null) continue;
+                string txt; using (var st = new StreamReader(de.Open(), Encoding.UTF8)) txt = st.ReadToEnd();
+                txt = Regex.Replace(txt, @"<xdr:row>(\d+)</xdr:row>", m => { int v = int.Parse(m.Groups[1].Value); return "<xdr:row>" + (v >= after ? v + n : v) + "</xdr:row>"; });
+                de.Delete();
+                var ne = z.CreateEntry(dpath, CompressionLevel.Optimal);
+                using (var st = new StreamWriter(ne.Open(), new UTF8Encoding(false))) st.Write(txt);
+            }
+        }
+        // 6. 列印範圍等定義名稱
+        var wbEntry = z.GetEntry("xl/workbook.xml");
+        string wb; using (var st = new StreamReader(wbEntry.Open(), Encoding.UTF8)) wb = st.ReadToEnd();
+        string wb2 = Regex.Replace(wb, @"(<definedName[^>]*>)([^<]*supervisor[^<]*)(</definedName>)", m =>
+            m.Groups[1].Value + Regex.Replace(m.Groups[2].Value, @"\$([A-Z]{1,3})\$(\d+)", mm => { int v = int.Parse(mm.Groups[2].Value); return "$" + mm.Groups[1].Value + "$" + (v > after ? v + n : v); }) + m.Groups[3].Value);
+        if (wb2 != wb)
+        {
+            wbEntry.Delete(); var ne = z.CreateEntry("xl/workbook.xml", CompressionLevel.Optimal);
+            using (var st = new StreamWriter(ne.Open(), new UTF8Encoding(false))) st.Write(wb2);
+        }
+    }
+    static string NormPath(string p)
+    {
+        var stack = new List<string>();
+        foreach (var part in p.Split('/')) { if (part == "..") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); } else if (part != "." && part != "") stack.Add(part); }
+        return string.Join("/", stack);
     }
 
     static string FindSheet(ZipArchive z, string nameContains)
