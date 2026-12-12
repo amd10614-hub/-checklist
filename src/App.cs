@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.9.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
 
 static class Program
 {
-    public const string Version = "1.9";
+    public const string Version = "2.0";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -174,6 +174,8 @@ class DropCard : Control
     static readonly Color Warn = Color.FromArgb(214, 150, 0);
     bool hover, dragOver;
     public event Action<string> FileChosen;
+    public event Action<string[]> FilesChosen;   // 有訂閱時，一次傳入所有檔案
+    public bool Multi; public string DisplayName;
     public string Filter = "所有檔案|*.*";
     static readonly Font TitleFont = new Font(Ui.FontName, 11.5f, FontStyle.Bold), BodyFont = new Font(Ui.FontName, 9.5f), BadgeFont = new Font(Ui.FontName, 10f, FontStyle.Bold);
     public DropCard()
@@ -190,12 +192,14 @@ class DropCard : Control
     {
         dragOver = false; Invalidate();
         var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-        if (files != null && files.Length > 0 && FileChosen != null) FileChosen(files[0]);
+        if (files == null || files.Length == 0) return;
+        if (FilesChosen != null) FilesChosen(files); else if (FileChosen != null) FileChosen(files[0]);
     }
     protected override void OnClick(EventArgs e)
     {
-        using (var d = new OpenFileDialog { Filter = Filter })
-            if (d.ShowDialog(FindForm()) == DialogResult.OK && FileChosen != null) FileChosen(d.FileName);
+        using (var d = new OpenFileDialog { Filter = Filter, Multiselect = Multi })
+            if (d.ShowDialog(FindForm()) == DialogResult.OK)
+            { if (FilesChosen != null) FilesChosen(d.FileNames); else if (FileChosen != null) FileChosen(d.FileName); }
     }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -228,7 +232,7 @@ class DropCard : Control
         TextRenderer.DrawText(g, Title, TitleFont, tRect, Ui.Ink, fill, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         string l1, l2;
         if (def) { l1 = Path.GetFileName(FilePath); l2 = DefaultNote != "" ? DefaultNote : Path.GetDirectoryName(FilePath); }
-        else if (has) { l1 = Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
+        else if (has) { l1 = DisplayName ?? Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
         else { var parts = Hint.Split(new[] { '\n' }, 2); l1 = parts[0]; l2 = parts.Length > 1 ? parts[1] : ""; }
         int y = pad + dia + Ui.S(10), lh = BodyFont.Height;
         Color c1 = def ? Color.FromArgb(120, 82, 0) : has ? Color.FromArgb(22, 100, 55) : Ui.Sub, c2 = def ? Color.FromArgb(150, 115, 40) : has ? Color.FromArgb(90, 120, 100) : Color.FromArgb(130, 138, 155);
@@ -311,7 +315,8 @@ class MainForm : Form
         cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, S(4), S(8), S(6)), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
         cardCk = new DropCard { Badge = "2", Title = "Checklist 範本", Hint = "沒有母版\n拖入空白 Checklist 設為預設檔", DefaultNote = "內建母版，拖入可更換", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
         cardCtl = new DropCard { Badge = "3", Title = "工程管控表", Hint = "找不到預設管控表，請拖入\n" + ControlTable.DefaultDir, DefaultNote = "自動讀取最新版，拖入可改用其他檔案", Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
-        cardPdf.FileChosen += f => LoadDrawing(f);
+        cardPdf.Multi = true;
+        cardPdf.FilesChosen += fs => RouteFiles(fs);
         cardCk.FileChosen += f => SetChecklist(f);
         var ckMenu = new ContextMenuStrip();
         ckMenu.Items.Add("恢復內建母版", null, (s, e) => UseMaster(true));
@@ -415,12 +420,12 @@ class MainForm : Form
 
         // 整個視窗都可拖放
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-        DragDrop += (s, e) => { var fs = e.Data.GetData(DataFormats.FileDrop) as string[]; if (fs != null) foreach (var f in fs) RouteFile(f); };
+        DragDrop += (s, e) => { var fs = e.Data.GetData(DataFormats.FileDrop) as string[]; if (fs != null) RouteFiles(fs); };
         foreach (Control c in new Control[] { grid, tbLog, box, fl, head, gridBox, logBox })
         {
             c.AllowDrop = true;
             c.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-            c.DragDrop += (s, e) => { var fs = e.Data.GetData(DataFormats.FileDrop) as string[]; if (fs != null) foreach (var f in fs) RouteFile(f); };
+            c.DragDrop += (s, e) => { var fs = e.Data.GetData(DataFormats.FileDrop) as string[]; if (fs != null) RouteFiles(fs); };
         }
 
         Load += (s, e) => Startup();
@@ -500,7 +505,7 @@ class MainForm : Form
         FindDefaultControlAsync();
         CheckUpdate(false);
         // 拖檔案到 exe 圖示上開啟
-        foreach (var a in startArgs.Where(File.Exists).OrderBy(a => a.ToLowerInvariant().EndsWith(".pdf") ? 1 : 0)) RouteFile(a);
+        RouteFiles(startArgs.Where(File.Exists).ToArray());
     }
 
     void LoadSettings()
@@ -561,8 +566,51 @@ class MainForm : Form
 
     void SetChecklist(string f) { cardCk.FilePath = f; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("已更換預設 Checklist：" + Path.GetFileName(f)); SaveSettings(); }
 
+    // 一次拖入多個檔案：非 PDF 先處理，所有 PDF 合併成同一份單線圖
+    void RouteFiles(string[] files)
+    {
+        var pdfs = files.Where(f => f.ToLowerInvariant().EndsWith(".pdf")).ToList();
+        foreach (var f in files.Where(f => !f.ToLowerInvariant().EndsWith(".pdf"))) RouteFile(f);
+        if (pdfs.Count == 1) LoadDrawing(pdfs[0]);
+        else if (pdfs.Count > 1) LoadDrawings(pdfs);
+    }
+
+    void LoadDrawings(List<string> files)
+    {
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            excelPath = null;
+            files = files.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
+            var parts = new List<DrawingInfo>();
+            foreach (var f in files)
+            {
+                try { var d = DrawingParser.Parse(f); parts.Add(d); Log("　· " + Path.GetFileName(f) + "：" + d.Kind + "，" + (d.ToolCode == "" ? "?" : d.ToolCode) + "，" + d.Lines.Count + " 條"); }
+                catch (Exception ex) { Log("✖ " + Path.GetFileName(f) + " 讀取失敗：" + ex.Message); }
+            }
+            if (parts.Count == 0) return;
+            int sg = parts.Count(p => p.Kind == "SG"), bg = parts.Count(p => p.Kind == "BG");
+            string kind = sg >= bg ? "SG" : "BG";
+            if (sg > 0 && bg > 0) Log("同時拖入 SG " + sg + " 份、BG " + bg + " 份：先顯示 " + kind + "，切換「類型」可改看另一種");
+            pdfParts = parts; pdfFiles = files;
+            ShowMergedPdf(kind);
+        }
+        finally { Cursor = Cursors.Default; }
+    }
+
+    List<DrawingInfo> pdfParts; List<string> pdfFiles;
+    void ShowMergedPdf(string kind)
+    {
+        var sel = pdfParts.Where(p => p.Kind == kind).ToList(); if (sel.Count == 0) sel = pdfParts;
+        var files = pdfFiles.Where((f, i) => sel.Contains(pdfParts[i])).ToList();
+        var m = DrawingParser.Merge(sel, Log); m.Kind = kind;
+        cardPdf.DisplayName = Path.GetFileName(files[0]) + (pdfFiles.Count > 1 ? " 等 " + pdfFiles.Count + " 個檔案" : "");
+        ShowDrawing(m, files[0], true);
+    }
+
     void LoadDrawing(string f)
     {
+        cardPdf.DisplayName = null; pdfParts = null;
         if (!f.ToLowerInvariant().EndsWith(".pdf")) { RouteFile(f); return; }
         Cursor = Cursors.WaitCursor;
         try { excelPath = null; ShowDrawing(DrawingParser.Parse(f), f); }
@@ -572,6 +620,7 @@ class MainForm : Form
 
     void LoadExcelDrawing(string f, string kind)
     {
+        pdfParts = null;
         Cursor = Cursors.WaitCursor;
         try
         {
@@ -587,8 +636,9 @@ class MainForm : Form
         finally { Cursor = Cursors.Default; }
     }
 
-    void ShowDrawing(DrawingInfo d, string f)
+    void ShowDrawing(DrawingInfo d, string f, bool keepName = false)
     {
+        if (!keepName) cardPdf.DisplayName = null;
         drawing = d; lastCtl = null;
         cardPdf.FilePath = f; cardPdf.Invalidate();
         busy = true;
@@ -619,6 +669,7 @@ class MainForm : Form
     {
         if (busy) return;
         if (excelPath != null && drawing != null && drawing.Kind != Kind) { LoadExcelDrawing(excelPath, Kind); return; }
+        if (pdfParts != null && drawing != null && drawing.Kind != Kind && pdfParts.Any(p => p.Kind == Kind)) { ShowMergedPdf(Kind); return; }
         tbAn2.Text = Engine.An2(Kind);
         tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind);
     }

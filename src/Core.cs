@@ -177,6 +177,36 @@ static class DrawingParser
         if (string.IsNullOrEmpty(info.ToolCode)) info.ToolCode = info.FileCode;
         return info;
     }
+    // 同一機台的多份 PDF 合併成一份
+    public static DrawingInfo Merge(List<DrawingInfo> parts, Action<string> log)
+    {
+        var m = new DrawingInfo();
+        int sg = parts.Count(p => p.Kind == "SG"), bg = parts.Count(p => p.Kind == "BG");
+        m.Kind = sg >= bg ? "SG" : "BG";
+        foreach (var p in parts)
+        {
+            if (m.ToolCode == "" && p.ToolCode != "" && p.ToolCode != p.FileCode) m.ToolCode = p.ToolCode;
+            if (m.ToolAlias == "") m.ToolAlias = p.ToolAlias;
+            if (m.FileCode == "") m.FileCode = p.FileCode;
+            if (m.Micap == "") m.Micap = p.Micap;
+            foreach (var n in p.Notes) if (!n.StartsWith("PDF：")) m.Notes.Add(n);
+        }
+        if (m.ToolCode == "") m.ToolCode = parts.Select(p => p.ToolCode).FirstOrDefault(t => t != "") ?? "";
+        var codes = parts.Select(p => p.ToolCode).Where(t => t != "").Distinct().ToList();
+        if (codes.Count > 1) log("⚠ 這幾份 PDF 的機台碼不一致：" + string.Join("、", codes) + "，採用 " + m.ToolCode);
+        var seen = new HashSet<string>(); int dup = 0;
+        foreach (var p in parts)
+            foreach (var l in p.Lines)
+            {
+                string key = (l.Gas + "|" + l.TakeOff + "|" + l.Dest).ToUpperInvariant();
+                if (!seen.Add(key)) { dup++; continue; }
+                m.Lines.Add(l);
+            }
+        if (dup > 0) log("已略過重複的管線 " + dup + " 條");
+        m.Notes.Add("PDF：合併 " + parts.Count + " 份，共 " + m.Lines.Count + " 條管線");
+        return m;
+    }
+
     static string RightValue(List<Chunk> ch, Chunk label, Func<string, bool> ok)
     {
         var c = ch.Where(x => x != label && x.X > label.X1 - 1 && Math.Abs(x.Y - label.Y) < 0.9 * Math.Max(label.S, x.S) && x.X - label.X1 < 25 * label.S && ok(x.T))
