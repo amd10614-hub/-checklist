@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 
 static class Program
 {
-    public const string Version = "1.6";
+    public const string Version = "1.7";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -380,7 +380,7 @@ class MainForm : Form
         var heat = new DataGridViewComboBoxColumn { Name = "heat", HeaderText = "加熱帶(Y/NA)", FillWeight = 10, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
         heat.Items.AddRange("Y", "NA"); grid.Columns.Add(heat);
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "method", HeaderText = "氣體工法(參考)", FillWeight = 14, ReadOnly = true });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "dest", HeaderText = "圖面 POU / 管材", FillWeight = 26, ReadOnly = true });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "dest", HeaderText = "圖面 流量 / 壓力", FillWeight = 26, ReadOnly = true });
         foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Color.FromArgb(125, 133, 150);
         grid.DataError += (s, e) => { e.ThrowException = false; };
         grid.CellEndEdit += (s, e) =>
@@ -601,7 +601,10 @@ class MainForm : Form
         foreach (var g in drawing.Lines)
         {
             string m = MethodTable.Lookup(g.Gas);
-            grid.Rows.Add(g.Gas, g.TakeOff, g.Component, Engine.Heat(g), m ?? "(未列於工法表)", g.Dest + (g.Spec.Length > 0 ? "  |  " + g.Spec : ""));
+            int ri = grid.Rows.Add(g.Gas, g.TakeOff, g.Component, Engine.Heat(g), m ?? "(未列於工法表)", g.FlowPressure());
+            // POU / 管材 放到滑鼠提示
+            grid.Rows[ri].Cells["dest"].ToolTipText = (g.Dest + (g.Spec.Length > 0 ? "\n" + g.Spec : "")).Trim();
+            grid.Rows[ri].Tag = g.SpecHasHeat;
         }
         Log("讀取：" + Path.GetFileName(f) + "  →  " + drawing.Kind + "，機台碼 = " + drawing.ToolCode
             + (drawing.ToolAlias != "" ? " (原 " + drawing.ToolAlias + ")" : "") + (drawing.Micap != "" ? "，MiCAP " + drawing.Micap : "") + "，共 " + drawing.Lines.Count + " 條管線");
@@ -624,8 +627,8 @@ class MainForm : Form
         {
             if (r.IsNewRow) continue; string m = MethodTable.Lookup(Convert.ToString(r.Cells["gas"].Value));
             r.Cells["method"].Value = m ?? "(未列於工法表)";
-            string dest = Convert.ToString(r.Cells["dest"].Value);
-            r.Cells["heat"].Value = MethodTable.IsHeat(m) || dest.Contains("加熱") ? "Y" : "NA";
+            bool specHeat = r.Tag is bool && (bool)r.Tag;
+            r.Cells["heat"].Value = MethodTable.IsHeat(m) || specHeat ? "Y" : "NA";
         }
     }
 

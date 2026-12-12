@@ -13,6 +13,14 @@ using System.Xml.Linq;
 class GasLine
 {
     public string Gas = "", TakeOff = "NA", Component = "", Dest = "", Spec = "", Heating = "NA", Source = "";
+    public string Flow = "", Pressure = "";   // 圖面流量 / 壓力 (含單位)
+    public string FlowPressure()
+    {
+        var parts = new System.Collections.Generic.List<string>();
+        if (Flow != "") parts.Add("流量 " + Flow);
+        if (Pressure != "") parts.Add("壓力 " + Pressure);
+        return parts.Count == 0 ? "(圖面無標示)" : string.Join("   ", parts);
+    }
     public bool SpecHasHeat;
 }
 
@@ -144,6 +152,17 @@ static class DrawingParser
                                     .OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
                         if (mid != null) gl.Gas = mid.T;
                     }
+                    // 流量 / 壓力：SG 圖為「壓力/流量」(例 3.06/30 = 3.06 kg/cm² / 30 LPM)；BG 圖為「130 LPM」
+                    var fpc = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S).OrderBy(c => Math.Abs(c.Y - d.Y)).ToList();
+                    foreach (var c in fpc)
+                    {
+                        var m1 = Regex.Match(c.T, @"^(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$");
+                        if (m1.Success && gl.Flow == "") { gl.Pressure = m1.Groups[1].Value + " kg/cm²"; gl.Flow = m1.Groups[2].Value + " LPM"; break; }
+                        var m2 = Regex.Match(c.T, @"^(\d+(?:\.\d+)?)\s*(LPM|SLM|SCCM|SLPM|L/MIN|CMH|NM3/H)$", RegexOptions.IgnoreCase);
+                        if (m2.Success && gl.Flow == "") gl.Flow = m2.Groups[1].Value + " " + m2.Groups[2].Value.ToUpperInvariant();
+                        var m3 = Regex.Match(c.T, @"^(\d+(?:\.\d+)?)\s*(KG/CM2|KG/CM²|MPA|KPA|BAR|PSI[GA]?)$", RegexOptions.IgnoreCase);
+                        if (m3.Success && gl.Pressure == "") gl.Pressure = m3.Groups[1].Value + " " + m3.Groups[2].Value;
+                    }
                     var spec = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.3 * d.S && (c.T.ToUpperInvariant().Contains("SUS") || c.T.Contains("加熱") || c.T.ToUpperInvariant().Contains("TUBE")))
                                  .OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
                     if (spec != null) { gl.Spec = spec.T; gl.SpecHasHeat = spec.T.Contains("加熱"); }
@@ -210,7 +229,7 @@ static class TumsExcel
                 {
                     if (r.Key < 3) continue;
                     string gas = Cell(r.Value, 5); if (gas == "") continue;
-                    var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19) };
+                    var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) };
                     g.SpecHasHeat = Cell(r.Value, 17).ToUpperInvariant() == "Y";
                     if (g.SpecHasHeat) g.Spec = "Heater Request = Y";
                     info.Lines.Add(g);
@@ -230,11 +249,12 @@ static class TumsExcel
             {
                 if (r.Key < 3) continue;
                 string gas = Cell(r.Value, 5); if (gas == "") continue;
-                info.Lines.Add(new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 17) });
+                info.Lines.Add(new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 17), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) });
             }
         info.Notes.Add("繪圖 Excel：" + kind + " " + info.Lines.Count + " 筆");
         return info;
     }
+    static string Unit(string v, string u) { return v == "" ? "" : (v + " " + u).Trim(); }
     static string First(string v) { v = Regex.Replace(v ?? "", @"\s*[\r\n]+\s*", " / ").Trim(); return v == "" ? "NA" : v; }
     static void SetTool(DrawingInfo info, string v)
     {
@@ -279,7 +299,15 @@ static class MethodTable
         }
         if (newMap.Count > 0) { Map = newMap; Source = Path.GetFileName(path); }
     }
-    public static string Lookup(string gas) { string m; return Map.TryGetValue(Norm(gas), out m) ? m : null; }
+    // 同一種氣體的不同寫法 (圖面名稱 → 工法表名稱)
+    public static readonly Dictionary<string, string> Alias = new Dictionary<string, string> { { "PH2", "AH2" } };
+    public static string Lookup(string gas)
+    {
+        string m, n = Norm(gas), a;
+        if (Map.TryGetValue(n, out m)) return m;
+        if (Alias.TryGetValue(n, out a) && Map.TryGetValue(Norm(a), out m)) return m;
+        return null;
+    }
     public static bool IsHeat(string method) { return method != null && method.Replace(" ", "").Contains("加熱"); }
 }
 
