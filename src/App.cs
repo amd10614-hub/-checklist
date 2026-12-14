@@ -11,12 +11,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("2.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.4.0.0")]
 
 static class Program
 {
-    public const string Version = "2.3";
+    public const string Version = "2.4";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -67,7 +67,7 @@ static class Engine
 
     public static ChecklistData Build(DrawingInfo di, string controlPath, string toExt, Action<string> log)
     {
-        var d = new ChecklistData { Tool = di.ToolCode, ToExt = toExt, An2Source = An2(di.Kind) };
+        var d = new ChecklistData { Tool = di.ToolCode, ToExt = toExt, An2Source = An2(di.Kind), Column = di.Column };
         foreach (var g in DedupePorts(di.Lines, log)) { g.Heating = Heat(g); d.Lines.Add(g); }
         if (!string.IsNullOrEmpty(controlPath))
         {
@@ -280,7 +280,7 @@ class FlatButton : Button
 class MainForm : Form
 {
     DropCard cardPdf, cardCk, cardCtl;
-    Segmented cbKind; RoundText tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
+    Segmented cbKind; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
@@ -355,15 +355,16 @@ class MainForm : Form
         for (int i = 0; i < 3; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
-        tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
+        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
         tbAn2 = new RoundText { Text = "24HR" };
         tbTo = new RoundText(Color.FromArgb(255, 251, 226));
         tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
         AddField(fl, 4, 2, "設備負責人/分機", tbTo);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 9f), Text = "申請日期 = PRE HOOK UP 會勘日\n會勘日期 = HOOK-UP 主機台/附屬設備 會勘日 (TURN OVER)", Margin = new Padding(S(6), 0, 0, 0) };
-        fl.Controls.Add(lblCtl, 0, 2); fl.SetColumnSpan(lblCtl, 4);
+        AddField(fl, 0, 2, "柱位", tbColumn);
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日\n會勘日期 = 主機台/附屬設備 會勘日", Margin = new Padding(S(6), 0, 0, 0) };
+        fl.Controls.Add(lblCtl, 2, 2); fl.SetColumnSpan(lblCtl, 2);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
         cbKind.Changed += (s, e) => OnKindChanged();
@@ -397,6 +398,7 @@ class MainForm : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "gas", HeaderText = "氣體名稱 Gas Type", FillWeight = 16 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "take", HeaderText = "VMB stick Take-off No.", FillWeight = 22 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "comp", HeaderText = "Component", FillWeight = 16 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "floor", HeaderText = "樓層", FillWeight = 7 });
         var heat = new DataGridViewComboBoxColumn { Name = "heat", HeaderText = "加熱帶(Y/NA)", FillWeight = 10, FlatStyle = FlatStyle.Flat, DisplayStyle = DataGridViewComboBoxDisplayStyle.Nothing };
         heat.Items.AddRange("Y", "NA"); grid.Columns.Add(heat);
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "method", HeaderText = "氣體工法(參考)", FillWeight = 14, ReadOnly = true });
@@ -661,14 +663,14 @@ class MainForm : Form
         tbTool.Text = drawing.ToolCode;
         tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
         tbAn2.Text = Engine.An2(drawing.Kind);
-        tbApply.Text = ""; tbInspect.Text = "";
+        tbApply.Text = ""; tbInspect.Text = ""; tbColumn.Text = drawing.Column;
         busy = false;
         drawing.Lines = Engine.DedupePorts(drawing.Lines, Log);
         grid.Rows.Clear();
         foreach (var g in drawing.Lines)
         {
             string m = MethodTable.Lookup(g.Gas);
-            int ri = grid.Rows.Add(g.Gas, g.TakeOff, g.Component, Engine.Heat(g), m ?? "(未列於工法表)", g.Pressure, g.Flow);
+            int ri = grid.Rows.Add(g.Gas, g.TakeOff, g.Component, g.Floor, Engine.Heat(g), m ?? "(未列於工法表)", g.Pressure, g.Flow);
             // POU / 管材 放到滑鼠提示
             string tip = (g.Dest + (g.Spec.Length > 0 ? "\n" + g.Spec : "")).Trim();
             grid.Rows[ri].Cells["press"].ToolTipText = tip; grid.Rows[ri].Cells["flow"].ToolTipText = tip;
@@ -775,7 +777,7 @@ class MainForm : Form
         bool b1, b2;
         var data = new ChecklistData
         {
-            Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
+            Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), Column = tbColumn.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
             ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2)
         };
         if (b1 || b2) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
@@ -786,7 +788,7 @@ class MainForm : Form
             if (gas == "") continue;
             data.Lines.Add(new GasLine
             {
-                Gas = gas, TakeOff = Convert.ToString(r.Cells["take"].Value).Trim(), Component = Convert.ToString(r.Cells["comp"].Value).Trim(),
+                Gas = gas, TakeOff = Convert.ToString(r.Cells["take"].Value).Trim(), Component = Convert.ToString(r.Cells["comp"].Value).Trim(), Floor = DrawingParser.NormFloor(Convert.ToString(r.Cells["floor"].Value)),
                 Heating = Convert.ToString(r.Cells["heat"].Value) == "Y" ? "Y" : "NA"
             });
         }

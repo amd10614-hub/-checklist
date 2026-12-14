@@ -14,6 +14,7 @@ class GasLine
 {
     public string Gas = "", TakeOff = "NA", Component = "", Dest = "", Spec = "", Heating = "NA", Source = "";
     public string Flow = "", Pressure = "";   // 圖面流量 / 壓力 (含單位)
+    public string Floor = "";                 // 樓層 (L30 格式)
     public string FlowPressure()
     {
         var parts = new System.Collections.Generic.List<string>();
@@ -31,6 +32,7 @@ class DrawingInfo
     public string ToolAlias = "";     // 例：EQ 括號內 (原XXXX)
     public string FileCode = "";      // 檔名內的機台碼
     public string Micap = "";
+    public string Column = "";        // 柱位 (例 5/F)
     public List<GasLine> Lines = new List<GasLine>();
     public List<string> Notes = new List<string>();
 }
@@ -76,6 +78,13 @@ static class DrawingParser
         }
         return res;
     }
+    // 3F → L30、L30 → L30
+    public static string NormFloor(string f)
+    {
+        f = (f ?? "").Trim().ToUpperInvariant();
+        var m = Regex.Match(f, @"^(\d+)F$"); if (m.Success) return "L" + m.Groups[1].Value + "0";
+        return f;
+    }
     static bool XOverlap(Chunk a, Chunk b, double slack) { return a.X - slack <= b.X1 && b.X - slack <= a.X1; }
     static string StripParen(string s) { return Regex.Replace(s, @"\s*[\(（][^\)）]*[\)）]", "").Trim(); }
 
@@ -113,6 +122,12 @@ static class DrawingParser
                         string main = StripParen(val).Replace(" ", "");
                         if (rxTool.IsMatch(main)) { info.ToolCode = main; if (isLoc) hasLoc = true; else hasEq = true; }
                     }
+                }
+                if (t.Contains("柱位") && string.IsNullOrEmpty(info.Column))
+                {
+                    var im = Regex.Match(t, @"柱位\s*(?:Column)?\s*[:：]\s*(\S.*)$");
+                    string v = im.Success ? im.Groups[1].Value.Trim() : RightValue(ch, c, x => Regex.IsMatch(x.Trim(), @"^[0-9A-Z]{1,4}\s*/\s*[0-9A-Z.]{1,5}$"));
+                    if (!string.IsNullOrEmpty(v)) info.Column = Regex.Replace(v, @"\s+", "");
                 }
                 if (isMicap && string.IsNullOrEmpty(info.Micap))
                 {
@@ -153,6 +168,8 @@ static class DrawingParser
                         if (mid != null) gl.Gas = mid.T;
                     }
                     // 流量 / 壓力：SG 圖為「壓力/流量」(例 3.06/30 = 3.06 kg/cm² / 30 LPM)；BG 圖為「130 LPM」
+                    var fl = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S && Regex.IsMatch(c.T, @"^(L\d{2}|\d{1,2}F)$")).OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
+                    if (fl != null) gl.Floor = NormFloor(fl.T);
                     var fpc = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S).OrderBy(c => Math.Abs(c.Y - d.Y)).ToList();
                     foreach (var c in fpc)
                     {
@@ -189,6 +206,7 @@ static class DrawingParser
             if (m.ToolAlias == "") m.ToolAlias = p.ToolAlias;
             if (m.FileCode == "") m.FileCode = p.FileCode;
             if (m.Micap == "") m.Micap = p.Micap;
+            if (m.Column == "") m.Column = p.Column;
             foreach (var n in p.Notes) if (!n.StartsWith("PDF：")) m.Notes.Add(n);
         }
         if (m.ToolCode == "") m.ToolCode = parts.Select(p => p.ToolCode).FirstOrDefault(t => t != "") ?? "";
@@ -259,7 +277,7 @@ static class TumsExcel
                 {
                     if (r.Key < 3) continue;
                     string gas = Cell(r.Value, 5); if (gas == "") continue;
-                    var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) };
+                    var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19), Floor = DrawingParser.NormFloor(Cell(r.Value, 4)), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) };
                     g.SpecHasHeat = Cell(r.Value, 17).ToUpperInvariant() == "Y";
                     if (g.SpecHasHeat) g.Spec = "Heater Request = Y";
                     info.Lines.Add(g);
@@ -271,7 +289,7 @@ static class TumsExcel
                     string sys = Cell(r.Value, 0), rem = Cell(r.Value, 13);
                     if (sys == "" || !(sys.Contains("Special") || sys.Contains("Exhaust"))) continue;
                     string gas = Regex.IsMatch(rem, @"exhaust|vent", RegexOptions.IgnoreCase) || sys.Contains("Exhaust") ? "VENT" : Regex.Match(rem, @"^[^\s(（\n]+").Value;
-                    info.Lines.Add(new GasLine { Gas = gas, TakeOff = "NA", Component = Cell(r.Value, 7), Dest = Cell(r.Value, 12) });
+                    info.Lines.Add(new GasLine { Gas = gas, TakeOff = "NA", Component = Cell(r.Value, 7), Dest = Cell(r.Value, 12), Floor = DrawingParser.NormFloor(Cell(r.Value, 9)) });
                 }
         }
         else if (x.SheetNames.Contains("BG"))
@@ -279,7 +297,7 @@ static class TumsExcel
             {
                 if (r.Key < 3) continue;
                 string gas = Cell(r.Value, 5); if (gas == "") continue;
-                info.Lines.Add(new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 17), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) });
+                info.Lines.Add(new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 17), Floor = DrawingParser.NormFloor(Cell(r.Value, 4)), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) });
             }
         info.Notes.Add("繪圖 Excel：" + kind + " " + info.Lines.Count + " 筆");
         return info;
@@ -539,7 +557,7 @@ static class ControlTable
 // ======================= Checklist 寫入 =======================
 class ChecklistData
 {
-    public string Project, Tool, ToExt, An2Source;
+    public string Project, Tool, ToExt, An2Source, Column = "";
     public DateTime? ApplyDate, InspectDate;
     public List<GasLine> Lines = new List<GasLine>();
 }
@@ -605,17 +623,13 @@ static class ChecklistWriter
                     if (g.Heating == "Y") { SetStr(sd, "V" + r, ""); SetStr(sd, "W" + r, ""); SetStr(sd, "X" + r, ""); }
                     else { SetStr(sd, "V" + r, "NA"); SetStr(sd, "W" + r, "NA"); SetStr(sd, "X" + r, "NA"); }
                     SetStr(sd, "Y" + r, g.Component);
-                    // 設備位置：柱位改成本機台碼
-                    var ab = GetCell(sd, "AB" + r, false);
-                    if (ab != null)
-                    {
-                        string t = CellText(z, ab);
-                        if (t != null && t.Contains("柱位"))
-                            SetStr(sd, "AB" + r, Regex.Replace(t, @"(柱位\s*Column\s*[：:])[^\n]*", "${1}" + data.Tool));
-                    }
+                    // 設備位置 Tool Location
+                    SetStr(sd, "AB" + r, "樓層 Floor：" + g.Floor + "    \n柱位 Column：" + (data.Column ?? "") + "\n機台碼：" + data.Tool);
                 }
                 else
                 {
+                    // 沒用到的列：設備位置恢復成空白格式
+                    SetStr(sd, "AB" + r, "樓層 Floor：    \n柱位 Column：\n機台碼：");
                     foreach (var col in new[] { "A", "D", "J", "T", "V", "W", "X", "Y" })
                     {
                         var c = GetCell(sd, col + r, false);
