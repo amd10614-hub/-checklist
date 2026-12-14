@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 // ======================= 刪除此列 (透過已開啟的 Excel) =======================
-// 在 Excel 選取 Checklist 的資料列 → 按「刪除此列」→ 整列刪除，下面往上移
+// 在 Excel 選取 Checklist 的資料列 → 「刪除此列」整列刪除並補回到第 26 列；「清除資料」恢復成母版空白內容
 static class ExcelCom
 {
     static object Get(object o, string name, params object[] args) { return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, args); }
@@ -19,7 +19,7 @@ static class ExcelCom
     {
         object app;
         try { app = Marshal.GetActiveObject("Excel.Application"); }
-        catch { throw new Exception("找不到已開啟的 Excel。\n請先用 Excel 開啟要修改的 Checklist，並選取要刪除的列。"); }
+        catch { throw new Exception("找不到已開啟的 Excel。\n請先用 Excel 開啟要修改的 Checklist，並選取要處理的列。"); }
         object book = Get(app, "ActiveWorkbook");
         if (book == null) throw new Exception("Excel 沒有開啟中的活頁簿");
         object sheet = Get(app, "ActiveSheet");
@@ -42,70 +42,65 @@ static class ExcelCom
         return t;
     }
 
-    // 整列刪除 (Excel 的「刪除列」)，下面的列自動往上移，合併儲存格、格式、圖片位置都由 Excel 處理
-    public static void DeleteRows(Target t)
-    {
-        object rng = Get(Get(t.Sheet, "Range", t.First + ":" + t.Last), "EntireRow");
-        Call(rng, "Delete", -4162);   // xlShiftUp
-    }
+    public const int MinLastRow = 26;   // 母版表格到第 26 列
 
-    // blank：欄 index (0=A) → 母版空白列的內容
-    public static void ClearRows(Target t, Dictionary<int, string> blank, int lastCol)
+    // 刪除此列：整列刪除 (Excel 的「刪除列」)，下面的列自動往上移；
+    // 刪完若表格最後一列少於第 26 列，複製最後一列插入在下面，並清成母版空白內容，補回到第 26 列
+    public static int DeleteRows(Target t, Dictionary<int, string> blank, int lastCol)
     {
+        int k = t.Last - t.First + 1;
+        int dataRows = t.DataLast - t.DataFirst + 1;
         try { Set(t.App, "ScreenUpdating", false); } catch { }
         try
         {
-            // 下方的列往上移，補上被清除的位置；最後 k 列恢復成母版空白列
-            // 只搬「值」，不用複製貼上，格子的合併、格式都維持原樣
-            int k = t.Last - t.First + 1;
-            if (t.Last < t.DataLast)
+            if (k >= dataRows)
             {
-                // 每列的合併結構相同：先找出哪些欄是可寫入的格子 (一般格或合併格的左上角)
-                var writable = new List<int>();
-                for (int c = 0; c <= lastCol; c++)
-                {
-                    object cell = Get(t.Sheet, "Range", Col(c) + t.DataFirst);
-                    if (Convert.ToBoolean(Get(cell, "MergeCells")))
-                    {
-                        object first = Get(Get(cell, "MergeArea"), "Cells", 1, 1);
-                        if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;
-                    }
-                    writable.Add(c);
-                }
-                object block = Get(Get(t.Sheet, "Range", "A" + (t.Last + 1) + ":" + Col(lastCol) + t.DataLast), "Value2");
-                var vals = block as object[,];
-                int rows = t.DataLast - t.Last;
-                for (int i = 0; i < rows; i++)
-                {
-                    int dstRow = t.First + i;
-                    foreach (int c in writable)
-                    {
-                        object v = vals != null ? vals[vals.GetLowerBound(0) + i, vals.GetLowerBound(1) + c] : null;
-                        object cell = Get(t.Sheet, "Range", Col(c) + dstRow);
-                        if (v == null || (v is string && (string)v == "")) { if (!Convert.ToBoolean(Get(cell, "MergeCells"))) Call(cell, "ClearContents"); else Call(Get(cell, "MergeArea"), "ClearContents"); }
-                        else Set(cell, "Value2", v);
-                    }
-                }
+                // 全部選取：保留第一列 (清成空白)，其餘刪除
+                if (t.Last > t.First) Call(Get(Get(t.Sheet, "Range", (t.First + 1) + ":" + t.Last), "EntireRow"), "Delete", -4162);
+                ClearRange(t, t.First, t.First, blank, lastCol);
             }
-            for (int r = t.DataLast - k + 1; r <= t.DataLast; r++)
-                for (int c = 0; c <= lastCol; c++)
-                {
-                    object cell = Get(t.Sheet, "Range", Col(c) + r);
-                    object target = cell, valueCell = cell;
-                    if (Convert.ToBoolean(Get(cell, "MergeCells")))
-                    {
-                        object area = Get(cell, "MergeArea");
-                        object first = Get(area, "Cells", 1, 1);
-                        if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;   // 只處理合併儲存格的左上角
-                        target = area;   // 清除：要對整個合併範圍操作，不然 Excel 會拒絕
-                        valueCell = first;   // 填值：只寫左上角
-                    }
-                    string v; blank.TryGetValue(c, out v);
-                    if (string.IsNullOrEmpty(v)) Call(target, "ClearContents");
-                    else Set(valueCell, "Value2", v);
-                }
+            else Call(Get(Get(t.Sheet, "Range", t.First + ":" + t.Last), "EntireRow"), "Delete", -4162);   // xlShiftUp
+            int last = Math.Max(t.DataFirst, t.DataLast - k);
+            int add = MinLastRow - last;
+            if (add > 0)
+            {
+                Call(Get(Get(t.Sheet, "Range", last + ":" + last), "EntireRow"), "Copy");
+                Call(Get(Get(t.Sheet, "Range", (last + 1) + ":" + (last + add)), "EntireRow"), "Insert", -4121);   // xlShiftDown，插入複製的列
+                try { Set(t.App, "CutCopyMode", false); } catch { }
+                ClearRange(t, last + 1, last + add, blank, lastCol);
+            }
+            return Math.Max(0, add);
         }
         finally { try { Set(t.App, "ScreenUpdating", true); } catch { } }
+    }
+
+    // 清除資料：選取的列恢復成母版空白內容 (不刪列、不移動)
+    public static void ClearRows(Target t, Dictionary<int, string> blank, int lastCol)
+    {
+        try { Set(t.App, "ScreenUpdating", false); } catch { }
+        try { ClearRange(t, t.First, t.Last, blank, lastCol); }
+        finally { try { Set(t.App, "ScreenUpdating", true); } catch { } }
+    }
+
+    static void ClearRange(Target t, int from, int to, Dictionary<int, string> blank, int lastCol)
+    {
+        for (int r = from; r <= to; r++)
+            for (int c = 0; c <= lastCol; c++)
+            {
+                object cell = Get(t.Sheet, "Range", Col(c) + r);
+                object target = cell, valueCell = cell;
+                if (Convert.ToBoolean(Get(cell, "MergeCells")))
+                {
+                    object area = Get(cell, "MergeArea");
+                    object first = Get(area, "Cells", 1, 1);
+                    if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;   // 只處理合併儲存格的左上角
+                    target = area;       // 清除：要對整個合併範圍操作
+                    valueCell = first;   // 填值：只寫左上角
+                }
+                string v; blank.TryGetValue(c, out v);
+                if (string.IsNullOrEmpty(v)) Call(target, "ClearContents");
+                else Set(valueCell, "Value2", v);
+            }
     }
 
     public static string Col(int i) { string s = ""; i++; while (i > 0) { int m = (i - 1) % 26; s = (char)('A' + m) + s; i = (i - 1) / 26; } return s; }
