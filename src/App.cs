@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("3.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.6.0.0")]
 
 static class Program
 {
-    public const string Version = "3.5";
+    public const string Version = "3.6";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -83,6 +83,32 @@ static class Engine
         }
         d.Project = ProjectName(d.Tool, di.Kind);
         return d;
+    }
+}
+
+// 檔名自然排序：數字照大小比 (2 → 2.1 → 2.2 → 2.10 → 3 → 3.1)，不看副檔名
+class NaturalFileComparer : IComparer<string>
+{
+    static readonly Regex rx = new Regex(@"\d+|\D+");
+    public int Compare(string a, string b)
+    {
+        string x = Path.GetFileNameWithoutExtension(a ?? ""), y = Path.GetFileNameWithoutExtension(b ?? "");
+        var ma = rx.Matches(x); var mb = rx.Matches(y);
+        for (int i = 0; i < Math.Min(ma.Count, mb.Count); i++)
+        {
+            string p = ma[i].Value, q = mb[i].Value;
+            bool dp = char.IsDigit(p[0]), dq = char.IsDigit(q[0]);
+            int c;
+            if (dp && dq)
+            {
+                string pt = p.TrimStart(new[] { '0' }), qt = q.TrimStart(new[] { '0' });
+                c = pt.Length != qt.Length ? pt.Length.CompareTo(qt.Length) : string.CompareOrdinal(pt, qt);
+            }
+            else c = string.Compare(p, q, StringComparison.OrdinalIgnoreCase);
+            if (c != 0) return c;
+        }
+        int d = ma.Count.CompareTo(mb.Count);
+        return d != 0 ? d : string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -613,7 +639,7 @@ class MainForm : Form
         try
         {
             excelPath = null;
-            files = files.OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
+            files = files.OrderBy(f => f, new NaturalFileComparer()).ToList();
             var parts = new List<DrawingInfo>();
             foreach (var f in files)
             {
