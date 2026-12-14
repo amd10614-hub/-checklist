@@ -49,12 +49,36 @@ static class ExcelCom
         try
         {
             // 下方的列往上移，補上被清除的位置；最後 k 列恢復成母版空白列
+            // 只搬「值」，不用複製貼上，格子的合併、格式都維持原樣
             int k = t.Last - t.First + 1;
             if (t.Last < t.DataLast)
             {
-                object src = Get(t.Sheet, "Range", "A" + (t.Last + 1) + ":" + Col(lastCol) + t.DataLast);
-                object dst = Get(t.Sheet, "Range", "A" + t.First);
-                Call(src, "Copy", dst);
+                // 每列的合併結構相同：先找出哪些欄是可寫入的格子 (一般格或合併格的左上角)
+                var writable = new List<int>();
+                for (int c = 0; c <= lastCol; c++)
+                {
+                    object cell = Get(t.Sheet, "Range", Col(c) + t.DataFirst);
+                    if (Convert.ToBoolean(Get(cell, "MergeCells")))
+                    {
+                        object first = Get(Get(cell, "MergeArea"), "Cells", 1, 1);
+                        if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;
+                    }
+                    writable.Add(c);
+                }
+                object block = Get(Get(t.Sheet, "Range", "A" + (t.Last + 1) + ":" + Col(lastCol) + t.DataLast), "Value2");
+                var vals = block as object[,];
+                int rows = t.DataLast - t.Last;
+                for (int i = 0; i < rows; i++)
+                {
+                    int dstRow = t.First + i;
+                    foreach (int c in writable)
+                    {
+                        object v = vals != null ? vals[vals.GetLowerBound(0) + i, vals.GetLowerBound(1) + c] : null;
+                        object cell = Get(t.Sheet, "Range", Col(c) + dstRow);
+                        if (v == null || (v is string && (string)v == "")) { if (!Convert.ToBoolean(Get(cell, "MergeCells"))) Call(cell, "ClearContents"); else Call(Get(cell, "MergeArea"), "ClearContents"); }
+                        else Set(cell, "Value2", v);
+                    }
+                }
             }
             for (int r = t.DataLast - k + 1; r <= t.DataLast; r++)
                 for (int c = 0; c <= lastCol; c++)
