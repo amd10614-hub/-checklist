@@ -1,5 +1,4 @@
-2.5
+2.6
 Checklist填表工具.exe
-新增「清除此列」：在 Excel 選取列後按下，恢復成母版內容
-BG 圖 Local Supply 區塊不填
-支援沒標管徑的氣源 (例 NG)、Take-off「待排點」
+支援直版圖框：TOOL ID 欄的機台碼、MICAP ID
+找不到機台碼標籤時改讀大標題

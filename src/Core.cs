@@ -107,6 +107,7 @@ static class DrawingParser
         info.Notes.Add("PDF：" + pages.Count + " 頁，文字 " + pages.Sum(p => p.Count) + " 段");
         if (pages.Sum(p => p.Count) == 0) info.Notes.Add("PDF 內讀不到文字 (可能是掃描檔或文字已轉成線條)，請改拖入繪圖用 Excel");
         int sgHits = 0, bgHits = 0; bool hasLoc = false, hasEq = false, hasSpecial = false;
+        string toolIdCode = "", titleCode = "", titleAlias = ""; double titleSize = 0;
         for (int pi = 0; pi < pages.Count; pi++)
         {
             var ch = Merge(pages[pi]);
@@ -135,6 +136,15 @@ static class DrawingParser
                     string v = im.Success ? im.Groups[1].Value.Trim() : RightValue(ch, c, x => Regex.IsMatch(x.Trim(), @"^[0-9A-Z]{1,4}\s*/\s*[0-9A-Z.]{1,5}$"));
                     if (!string.IsNullOrEmpty(v)) info.Column = Regex.Replace(v, @"\s+", "");
                 }
+                // 直版圖框：「TOOL ID」欄填的是機台碼 (例 L2GPL20200)
+                if (Regex.IsMatch(t, @"^TOOL\s*ID$", RegexOptions.IgnoreCase) && toolIdCode == "")
+                {
+                    string v = RightValue(ch, c, x => Regex.IsMatch(x.Trim(), @"^[A-Z][A-Z0-9]{5,14}$") && Regex.IsMatch(x, @"\d"));
+                    if (!string.IsNullOrEmpty(v)) toolIdCode = v.Trim();
+                }
+                // 大標題 (例 L2GPL20200-V0、TALNL2H700(原TALNL25400)-1-V0)
+                var tm = Regex.Match(t.Replace(" ", ""), @"^([A-Z][A-Z0-9]{5,14})(?:\(原([A-Z0-9]+)\))?(?:-[A-Z0-9]+)*-V\d+$");
+                if (tm.Success && c.S > titleSize) { titleSize = c.S; titleCode = tm.Groups[1].Value; titleAlias = tm.Groups[2].Value; }
                 if (isMicap && string.IsNullOrEmpty(info.Micap))
                 {
                     string v = RightValue(ch, c, s => Regex.IsMatch(s.Trim(), @"^\d{6,9}$"));
@@ -206,6 +216,8 @@ static class DrawingParser
         if (sgHits > bgHits || (sgHits == bgHits && (hasLoc || hasSpecial))) info.Kind = "SG";
         else if (bgHits > sgHits || hasEq) info.Kind = "BG";
         else info.Kind = "SG";
+        if (string.IsNullOrEmpty(info.ToolCode)) info.ToolCode = toolIdCode;
+        if (string.IsNullOrEmpty(info.ToolCode)) { info.ToolCode = titleCode; if (info.ToolAlias == "") info.ToolAlias = titleAlias; }
         if (string.IsNullOrEmpty(info.ToolCode)) info.ToolCode = info.FileCode;
         // BG 圖：Local Supply 區塊以下不填
         if (info.Kind == "BG")
