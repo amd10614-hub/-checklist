@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
 
 static class Program
 {
-    public const string Version = "2.9";
+    public const string Version = "3.0";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -94,7 +94,7 @@ static class Ui
     // ---- 色票 ----
     public static readonly Color Gray1 = Color.FromArgb(218, 218, 218), Gray2 = Color.FromArgb(194, 196, 182), Gray3 = Color.FromArgb(69, 80, 84);      // 灰 #DADADA #C2C4B6 #455054
     public static readonly Color Blue1 = Color.FromArgb(171, 182, 203), Blue2 = Color.FromArgb(93, 117, 153), Blue3 = Color.FromArgb(56, 78, 120);      // 藍 #ABB6CB #5D7599 #384E78
-    public static readonly Color Green1 = Color.FromArgb(227, 227, 206), Green2 = Color.FromArgb(108, 149, 133), Green3 = Color.FromArgb(35, 58, 72);   // 綠 #E3E3CE #6C9585 #233A48
+    public static readonly Color Green1 = Color.FromArgb(227, 227, 206), Green2 = Color.FromArgb(108, 149, 133), Green3 = Color.FromArgb(55, 97, 60);   // 綠 #E3E3CE #6C9585 #37613C
     public static readonly Color Yellow1 = Color.FromArgb(247, 240, 198), Yellow2 = Color.FromArgb(230, 157, 69), Yellow3 = Color.FromArgb(158, 98, 0);   // 黃 #F7F0C6 #E69D45 #9E6200
     public static readonly Color Red1 = Color.FromArgb(194, 117, 115), Red2 = Color.FromArgb(95, 44, 61);                      // 紅 #C27573 #5F2C3D
     public static readonly Color Bg = Color.FromArgb(244, 244, 241);
@@ -433,7 +433,7 @@ class MainForm : Form
 
         // ---- 按鈕 ----
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
-        btnWrite = new FlatButton { Text = "輸出檔案", Hover = Ui.Blue2, Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
+        btnWrite = new FlatButton { Text = "輸出檔案", Base = Ui.Blue2, Hover = Ui.Blue3, Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
         btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(S(128), S(44)), Base = Ui.Green2, Hover = Ui.Green3, Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(S(128), S(44)), Base = Ui.Gray3, Hover = Color.FromArgb(52, 61, 64), Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnWrite.Click += (s, e) => DoWrite();
