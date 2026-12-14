@@ -1,4 +1,5 @@
-2.4
+2.5
 Checklist填表工具.exe
-Checklist 母版更新
-設備位置 Tool Location 依單線圖填入 樓層 / 柱位 / 機台碼
+新增「清除此列」：在 Excel 選取列後按下，恢復成母版內容
+BG 圖 Local Supply 區塊不填
+支援沒標管徑的氣源 (例 NG)、Take-off「待排點」

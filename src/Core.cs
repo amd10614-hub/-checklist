@@ -23,6 +23,7 @@ class GasLine
         return parts.Count == 0 ? "(圖面無標示)" : string.Join("   ", parts);
     }
     public bool SpecHasHeat;
+    public bool InLocalSupply;   // 位於圖面「Local Supply」區塊之下
 }
 
 class DrawingInfo
@@ -85,6 +86,11 @@ static class DrawingParser
         var m = Regex.Match(f, @"^(\d+)F$"); if (m.Success) return "L" + m.Groups[1].Value + "0";
         return f;
     }
+    static bool IsTakeOff(string t)
+    {
+        t = t.Trim();
+        return t == "待排點" || (rxTake.IsMatch(t) && Regex.IsMatch(t, @"\d") && Regex.IsMatch(t, @"[-_]"));
+    }
     static bool XOverlap(Chunk a, Chunk b, double slack) { return a.X - slack <= b.X1 && b.X - slack <= a.X1; }
     static string StripParen(string s) { return Regex.Replace(s, @"\s*[\(（][^\)）]*[\)）]", "").Trim(); }
 
@@ -141,6 +147,14 @@ static class DrawingParser
             double minDestX = dests.Min(d => d.X);
             dests = dests.Where(d => d.X >= minDestX - 1 && d.X < minDestX + 0.15 * sizes[pi][0]).OrderBy(d => d.Y).ToList();
             var srcs = ch.Where(c => c.X < minDestX * 0.45 && rxSrc.IsMatch(c.T) && !rxDest.IsMatch(c.T) && !c.T.ToUpperInvariant().Contains("SUS")).ToList();
+            // 沒標管徑的氣源 (例「NG」)：左側短名稱，正下方有 Take-off 編號或「待排點」
+            foreach (var c in ch)
+            {
+                if (srcs.Contains(c) || c.X >= minDestX * 0.45 || !Regex.IsMatch(c.T, @"^[A-Za-z][A-Za-z0-9%/\-\.]{0,14}$") || rxDest.IsMatch(c.T)) continue;
+                bool hasTake = ch.Any(t => t.Y > c.Y + 0.3 * c.S && t.Y < c.Y + 2.4 * c.S && XOverlap(t, c, 2 * c.S) && IsTakeOff(t.T));
+                if (hasTake) srcs.Add(c);
+            }
+            var localHdr = ch.Where(c => Regex.IsMatch(c.T, @"^Local\s*Supply$", RegexOptions.IgnoreCase)).Select(c => (double?)c.Y).Min();
             foreach (var d in dests)
             {
                 var gl = new GasLine();
@@ -155,9 +169,9 @@ static class DrawingParser
                 if (src != null)
                 {
                     gl.Source = src.T;
-                    gl.Gas = rxSrc.Match(src.T).Groups[1].Value.Trim();
+                    var sm = rxSrc.Match(src.T); gl.Gas = sm.Success ? sm.Groups[1].Value.Trim() : src.T.Trim();
                     var tk = ch.Where(c => c.Y > src.Y + 0.3 * src.S && c.Y < src.Y + 2.4 * src.S && XOverlap(c, src, 2 * src.S)
-                                        && rxTake.IsMatch(c.T) && Regex.IsMatch(c.T, @"\d") && Regex.IsMatch(c.T, @"[-_]"))
+                                        && IsTakeOff(c.T))
                                .OrderBy(c => c.Y).FirstOrDefault();
                     if (tk != null) gl.TakeOff = tk.T;
                     else
@@ -185,6 +199,7 @@ static class DrawingParser
                     if (spec != null) { gl.Spec = spec.T; gl.SpecHasHeat = spec.T.Contains("加熱"); }
                 }
                 else info.Notes.Add("找不到 " + id + " 的氣源 (請手動填氣體名稱)");
+                gl.InLocalSupply = localHdr != null && d.Y > localHdr.Value;
                 info.Lines.Add(gl);
             }
         }
@@ -192,6 +207,12 @@ static class DrawingParser
         else if (bgHits > sgHits || hasEq) info.Kind = "BG";
         else info.Kind = "SG";
         if (string.IsNullOrEmpty(info.ToolCode)) info.ToolCode = info.FileCode;
+        // BG 圖：Local Supply 區塊以下不填
+        if (info.Kind == "BG")
+        {
+            int n = info.Lines.RemoveAll(l => l.InLocalSupply);
+            if (n > 0) info.Notes.Add("BG 圖 Local Supply 區塊不填，略過 " + n + " 條");
+        }
         return info;
     }
     // 同一機台的多份 PDF 合併成一份

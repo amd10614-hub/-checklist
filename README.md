@@ -15,6 +15,8 @@
 
 也可以把檔案直接拖到 exe 圖示上開啟。
 
+**清除此列**（左下角）：用 Excel 開啟輸出的 Checklist，在「check list  for supervisor」選取要清除的列（可多列），按「清除此列」→ 該列恢復成母版的空白內容（管路TYPE、壓力欄等預設文字都會還原）。此動作無法 Ctrl+Z，清錯時關閉 Excel 選「不儲存」。
+
 **同一機台有多份 PDF**：一次選取全部一起拖入（或點卡片多選），會合併成同一份；重複的管線自動略過。同時拖入 SG 與 BG 圖時分開合併，切換「類型」即可在兩者間切換，各自輸出。
 
 ## 自動更新
@@ -39,7 +41,7 @@
 | 申請日期 Apply Date (AN3) | 管控表 PRE HOOK UP「會勘日」 |
 | 會勘日期 Site Inspection Date (AD4) | 管控表 HOOK-UP 主機台/附屬設備 (CDA/GN2/PN2)「會勘日 (TURN OVER)」（SG、BG 相同；「美光FSR」分頁沒有此群組時改用 HOOK-UP B/G「會勘日」） |
 | 設備負責人/分機 (AN5) | 手動輸入 |
-| 氣體名稱 Gas Type (A) | 單線圖左側氣源名稱（紅框） |
+| 氣體名稱 Gas Type (A) | 單線圖左側氣源名稱（紅框）；BG 圖「Local Supply」以下不填 |
 | VMB stick Take-off No. (D) | 氣源下方的 port 點編號（藍框），無則 NA |
 | AN2 source (J) | SG = 24HR、BG = 2HR |
 | 加熱帶需求 (T) | `SG_氣體工法` 為「4m + 加熱」或「Coil tube + 加熱」（或圖面管材註明加熱）→ Y，其餘 NA |

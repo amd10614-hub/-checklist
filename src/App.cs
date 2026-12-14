@@ -5,18 +5,19 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.5.0.0")]
 
 static class Program
 {
-    public const string Version = "2.4";
+    public const string Version = "2.5";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -57,7 +58,7 @@ static class Engine
         foreach (var g in lines)
         {
             string k = Regex.Replace((g.TakeOff ?? "").ToUpperInvariant(), @"\s+", "");
-            if (k == "" || k == "NA") { res.Add(g); continue; }
+            if (k == "" || k == "NA" || k == "待排點") { res.Add(g); continue; }
             GasLine first;
             if (seen.TryGetValue(k, out first)) { log("同一 port " + g.TakeOff + "：只填第一行 (" + first.Gas + " → " + first.Component + ")，略過 " + g.Gas + " → " + g.Component); continue; }
             seen[k] = g; res.Add(g);
@@ -433,7 +434,15 @@ class MainForm : Form
         btnOpen.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start(lastOutput); };
         btnFolder.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastOutput + "\""); };
         bar.Controls.Add(btnWrite); bar.Controls.Add(btnOpen); bar.Controls.Add(btnFolder);
-        root.Controls.Add(bar, 0, 5);
+        // 左下角：清除此列 (作用在已開啟的 Excel)
+        var btnClear = new FlatButton { Text = "清除此列", Size = new Size(S(128), S(44)), Base = Color.FromArgb(214, 84, 70), Margin = new Padding(0) };
+        btnClear.Click += (s, e) => ClearExcelRows();
+        new ToolTip().SetToolTip(btnClear, "在 Excel 開啟輸出的 Checklist，選取要清除的列後按這裡，\n該列會恢復成母版的空白內容");
+        var left = new Panel { Dock = DockStyle.Left, Width = S(140), Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
+        btnClear.Location = new Point(0, S(10)); left.Controls.Add(btnClear);
+        var barWrap = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        barWrap.Controls.Add(bar); barWrap.Controls.Add(left);
+        root.Controls.Add(barWrap, 0, 5);
 
         // 整個視窗都可拖放
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
@@ -766,6 +775,28 @@ class MainForm : Form
         if (DateTime.TryParseExact(s, new[] { "yyyy/M/d", "yyyy-M-d", "yyyy.M.d", "yyyyMMdd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d)) return d;
         if (DateTime.TryParse(s, out d)) return d.Date;
         bad = true; return null;
+    }
+
+    void ClearExcelRows()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { MessageBox.Show(this, "找不到 Checklist 範本，無法取得原本的內容", Text); return; }
+            var t = ExcelCom.GetSelection();
+            string rows = t.First == t.Last ? "第 " + t.First + " 列" : "第 " + t.First + "～" + t.Last + " 列";
+            if (MessageBox.Show(this, "要把 Excel「" + t.Book + "」的 " + rows + " 清除，恢復成母版的空白內容嗎？\n\n※ 此動作無法用 Ctrl+Z 復原；清錯的話，關閉 Excel 時選「不儲存」即可", "清除此列", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            int lastCol; var blank = ExcelCom.BlankRow(cardCk.FilePath, out lastCol);
+            Cursor = Cursors.WaitCursor;
+            ExcelCom.ClearRows(t, blank, lastCol);
+            Log("✔ 已清除 Excel「" + t.Book + "」" + rows + "，記得在 Excel 存檔");
+        }
+        catch (Exception ex)
+        {
+            var msg = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException.Message : ex.Message;
+            Log("✖ 清除失敗：" + msg.Replace("\n", " "));
+            MessageBox.Show(this, msg, "清除此列", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { Cursor = Cursors.Default; }
     }
 
     void DoWrite()
