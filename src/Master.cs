@@ -33,6 +33,19 @@ static class Master
             return path;
         }
     }
+    // 內建母版的識別碼 (內容 MD5)，用來判斷母版有沒有換過
+    static string sig;
+    public static string Signature()
+    {
+        if (sig != null) return sig;
+        using (var st = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResName))
+        {
+            if (st == null) return sig = "";
+            using (var md5 = System.Security.Cryptography.MD5.Create()) sig = BitConverter.ToString(md5.ComputeHash(st)).Replace("-", "");
+        }
+        return sig;
+    }
+
     public static bool IsMaster(string path)
     {
         if (string.IsNullOrEmpty(path)) return false;

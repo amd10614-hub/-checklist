@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.0.0")]
 
 static class Program
 {
-    public const string Version = "4.0";
+    public const string Version = "4.1";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -575,13 +575,22 @@ class MainForm : Form
     {
         try
         {
+            string custom = null, savedSig = null;
             if (File.Exists(settingsFile))
                 foreach (var line in File.ReadAllLines(settingsFile, Encoding.UTF8))
                 {
                     int i = line.IndexOf('='); if (i < 0) continue; string k = line.Substring(0, i), v = line.Substring(i + 1);
                     if (k == "to") tbTo.Text = v;
-                    if (k == "checklist" && File.Exists(v) && !Master.IsMaster(v)) { cardCk.FilePath = v; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("預設 Checklist (自訂)：" + Path.GetFileName(v)); }
+                    if (k == "checklist") custom = v;
+                    if (k == "master") savedSig = v;
                 }
+            if (!string.IsNullOrEmpty(custom) && File.Exists(custom) && !Master.IsMaster(custom))
+            {
+                // 程式內建的母版換新了 → 自訂範本作廢，改用新母版
+                if (Master.Available && savedSig != Master.Signature())
+                    Log("⚠ 內建母版已更新，改用新母版 (原本的自訂範本：" + Path.GetFileName(custom) + "；要用它請再拖入一次)");
+                else { cardCk.FilePath = custom; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("預設 Checklist (自訂)：" + Path.GetFileName(custom) + "　※ 不是內建母版，右鍵卡片可恢復母版"); }
+            }
         }
         catch { }
         if (string.IsNullOrEmpty(cardCk.FilePath)) UseMaster(false);
@@ -605,7 +614,7 @@ class MainForm : Form
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
-            File.WriteAllLines(settingsFile, new[] { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", ""), "checklist=" + (Master.IsMaster(cardCk.FilePath) ? "" : cardCk.FilePath ?? "") }, Encoding.UTF8);
+            File.WriteAllLines(settingsFile, new[] { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", ""), "checklist=" + (Master.IsMaster(cardCk.FilePath) ? "" : cardCk.FilePath ?? ""), "master=" + (Master.Available ? Master.Signature() : "") }, Encoding.UTF8);
         }
         catch { }
     }
