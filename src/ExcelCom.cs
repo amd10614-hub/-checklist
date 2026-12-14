@@ -52,14 +52,17 @@ static class ExcelCom
                 for (int c = 0; c <= lastCol; c++)
                 {
                     object cell = Get(t.Sheet, "Range", Col(c) + r);
+                    object target = cell;
                     if (Convert.ToBoolean(Get(cell, "MergeCells")))
                     {
-                        object first = Get(Get(cell, "MergeArea"), "Cells", 1, 1);
-                        if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;   // 只寫合併儲存格的左上角
+                        object area = Get(cell, "MergeArea");
+                        object first = Get(area, "Cells", 1, 1);
+                        if (Convert.ToString(Get(first, "Address")) != Convert.ToString(Get(cell, "Address"))) continue;   // 只處理合併儲存格的左上角
+                        target = area;   // 合併儲存格要對整個合併範圍操作，不然 Excel 會拒絕
                     }
                     string v; blank.TryGetValue(c, out v);
-                    if (string.IsNullOrEmpty(v)) Call(cell, "ClearContents");
-                    else Set(cell, "Value2", v);
+                    if (string.IsNullOrEmpty(v)) Call(target, "ClearContents");
+                    else Set(target, "Value2", v);
                 }
         }
         finally { try { Set(t.App, "ScreenUpdating", true); } catch { } }
