@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("3.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.8.0.0")]
 
 static class Program
 {
-    public const string Version = "3.7";
+    public const string Version = "3.8";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -466,10 +466,10 @@ class MainForm : Form
         btnOpen.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start(lastOutput); };
         btnFolder.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastOutput + "\""); };
         bar.Controls.Add(btnWrite); bar.Controls.Add(btnOpen); bar.Controls.Add(btnFolder);
-        // 左下角：清除此列 (作用在已開啟的 Excel)
-        var btnClear = new FlatButton { Text = "清除此列", Size = new Size(S(128), S(44)), Base = Ui.Red1, Hover = Ui.Red2, Margin = new Padding(0) };
+        // 左下角：刪除此列 (作用在已開啟的 Excel)
+        var btnClear = new FlatButton { Text = "刪除此列", Size = new Size(S(128), S(44)), Base = Ui.Red1, Hover = Ui.Red2, Margin = new Padding(0) };
         btnClear.Click += (s, e) => ClearExcelRows();
-        new ToolTip().SetToolTip(btnClear, "在 Excel 開啟輸出的 Checklist，選取要清除的列後按這裡，\n該列會恢復成母版的空白內容");
+        new ToolTip().SetToolTip(btnClear, "在 Excel 開啟輸出的 Checklist，選取要刪除的列後按這裡，\n整列刪除，下面的列往上移");
         var left = new Panel { Dock = DockStyle.Left, Width = S(140), Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
         btnClear.Location = new Point(0, S(10)); left.Controls.Add(btnClear);
         var barWrap = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -813,20 +813,18 @@ class MainForm : Form
     {
         try
         {
-            if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { MessageBox.Show(this, "找不到 Checklist 範本，無法取得原本的內容", Text); return; }
             var t = ExcelCom.GetSelection();
             string rows = t.First == t.Last ? "第 " + t.First + " 列" : "第 " + t.First + "～" + t.Last + " 列";
-            if (MessageBox.Show(this, "要把 Excel「" + t.Book + "」的 " + rows + " 清除，並把下面的列往上移嗎？\n(表格最後會補上母版的空白列)\n\n※ 此動作無法用 Ctrl+Z 復原；清錯的話，關閉 Excel 時選「不儲存」即可", "清除此列", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            int lastCol; var blank = ExcelCom.BlankRow(cardCk.FilePath, out lastCol);
+            if (MessageBox.Show(this, "要刪除 Excel「" + t.Book + "」的 " + rows + " 嗎？\n(整列刪除，下面的列會往上移)\n\n※ 此動作無法用 Ctrl+Z 復原；刪錯的話，關閉 Excel 時選「不儲存」即可", "刪除此列", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Cursor = Cursors.WaitCursor;
-            ExcelCom.ClearRows(t, blank, lastCol);
-            Log("✔ 已清除 Excel「" + t.Book + "」" + rows + "，下方各列已往上移，記得在 Excel 存檔");
+            ExcelCom.DeleteRows(t);
+            Log("✔ 已刪除 Excel「" + t.Book + "」" + rows + "，記得在 Excel 存檔");
         }
         catch (Exception ex)
         {
             var msg = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException.Message : ex.Message;
-            Log("✖ 清除失敗：" + msg.Replace("\n", " "));
-            MessageBox.Show(this, msg, "清除此列", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Log("✖ 刪除失敗：" + msg.Replace("\n", " "));
+            MessageBox.Show(this, msg, "刪除此列", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { Cursor = Cursors.Default; }
     }

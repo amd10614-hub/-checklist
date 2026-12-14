@@ -4,8 +4,8 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-// ======================= 清除此列 (透過已開啟的 Excel) =======================
-// 在 Excel 選取 Checklist 的資料列 → 按「清除此列」→ 該列恢復成母版空白列的內容
+// ======================= 刪除此列 (透過已開啟的 Excel) =======================
+// 在 Excel 選取 Checklist 的資料列 → 按「刪除此列」→ 整列刪除，下面往上移
 static class ExcelCom
 {
     static object Get(object o, string name, params object[] args) { return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, args); }
@@ -19,7 +19,7 @@ static class ExcelCom
     {
         object app;
         try { app = Marshal.GetActiveObject("Excel.Application"); }
-        catch { throw new Exception("找不到已開啟的 Excel。\n請先用 Excel 開啟要修改的 Checklist，並選取要清除的列。"); }
+        catch { throw new Exception("找不到已開啟的 Excel。\n請先用 Excel 開啟要修改的 Checklist，並選取要刪除的列。"); }
         object book = Get(app, "ActiveWorkbook");
         if (book == null) throw new Exception("Excel 沒有開啟中的活頁簿");
         object sheet = Get(app, "ActiveSheet");
@@ -40,6 +40,13 @@ static class ExcelCom
         t.First = Math.Max(row, t.DataFirst); t.Last = Math.Min(row + cnt - 1, t.DataLast);
         if (t.First > t.Last) throw new Exception("選取的是第 " + row + (cnt > 1 ? "～" + (row + cnt - 1) : "") + " 列，不在氣體資料列內 (第 " + t.DataFirst + "～" + t.DataLast + " 列)。");
         return t;
+    }
+
+    // 整列刪除 (Excel 的「刪除列」)，下面的列自動往上移，合併儲存格、格式、圖片位置都由 Excel 處理
+    public static void DeleteRows(Target t)
+    {
+        object rng = Get(Get(t.Sheet, "Range", t.First + ":" + t.Last), "EntireRow");
+        Call(rng, "Delete", -4162);   // xlShiftUp
     }
 
     // blank：欄 index (0=A) → 母版空白列的內容
