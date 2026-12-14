@@ -556,8 +556,8 @@ static class ControlTable
                 string dv;
                 if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.ApplyDate = ToDate(dv);
                 if (mainCol >= 0) { if (row.Value.TryGetValue(mainCol, out dv)) r.InspectDate = ToDate(dv); }
-                // TODO(待修正)：美光FSR 沒有「HOOK-UP 主機台/附屬設備」群組，暫用 HOOK-UP B/G 會勘日，見 TODO.md
-                else { r.InspectSource = "HOOK-UP B/G 會勘日 (此分頁無「主機台/附屬設備」欄)"; if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.InspectDate = ToDate(dv); }
+                // 美光FSR：會勘日期看 HOOK-UP B/G 的會勘日
+                else { r.InspectSource = "HOOK-UP B/G 會勘日"; if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.InspectDate = ToDate(dv); }
                 if (hitCode) found = r; else if (byMicap == null || byMicap.Sheet == sh) byMicap = r;
             }
             if (headerRow < 0) { log("[" + sh + "] 找不到 EQ ID 欄"); continue; }

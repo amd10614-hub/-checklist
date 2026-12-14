@@ -39,7 +39,7 @@
 | 機台碼 Tool Name (E5) | SG 圖 `LOCATION_ID` / BG 圖 `EQ`；若管控表以檔名或 MiCAP 比對到，改用管控表 EQ ID |
 | 工程名稱 Project (E3) | `機台碼_Special Gas_Hookup` / `機台碼_Bult Gas_Hookup` |
 | 申請日期 Apply Date (AN3) | 管控表 PRE HOOK UP「會勘日」 |
-| 會勘日期 Site Inspection Date (AD4) | 管控表 HOOK-UP 主機台/附屬設備 (CDA/GN2/PN2)「會勘日 (TURN OVER)」（SG、BG 相同；「美光FSR」分頁沒有此群組時改用 HOOK-UP B/G「會勘日」） |
+| 會勘日期 Site Inspection Date (AD4) | 管控表 HOOK-UP 主機台/附屬設備 (CDA/GN2/PN2)「會勘日 (TURN OVER)」（SG、BG 相同）；「美光FSR」分頁的機台讀 HOOK-UP B/G「會勘日」 |
 | 設備負責人/分機 (AN5) | 手動輸入 |
 | 氣體名稱 Gas Type (A) | 單線圖左側氣源名稱（紅框）；BG 圖「Local Supply」以下不填 |
 | VMB stick Take-off No. (D) | 氣源下方的 port 點編號（藍框），無則 NA |
