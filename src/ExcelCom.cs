@@ -48,7 +48,15 @@ static class ExcelCom
         try { Set(t.App, "ScreenUpdating", false); } catch { }
         try
         {
-            for (int r = t.First; r <= t.Last; r++)
+            // 下方的列往上移，補上被清除的位置；最後 k 列恢復成母版空白列
+            int k = t.Last - t.First + 1;
+            if (t.Last < t.DataLast)
+            {
+                object src = Get(t.Sheet, "Range", "A" + (t.Last + 1) + ":" + Col(lastCol) + t.DataLast);
+                object dst = Get(t.Sheet, "Range", "A" + t.First);
+                Call(src, "Copy", dst);
+            }
+            for (int r = t.DataLast - k + 1; r <= t.DataLast; r++)
                 for (int c = 0; c <= lastCol; c++)
                 {
                     object cell = Get(t.Sheet, "Range", Col(c) + r);

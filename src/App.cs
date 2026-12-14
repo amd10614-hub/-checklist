@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("2.8.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.9.0.0")]
 
 static class Program
 {
-    public const string Version = "2.8";
+    public const string Version = "2.9";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -91,12 +91,18 @@ static class Ui
 {
     public static float F = 1f;                       // DPI 倍率
     public static int S(float v) { return (int)Math.Round(v * F); }
-    public static readonly Color Bg = Color.FromArgb(243, 245, 249);
-    public static readonly Color Accent = Color.FromArgb(47, 111, 237);
-    public static readonly Color Line = Color.FromArgb(214, 220, 230);
-    public static readonly Color Ink = Color.FromArgb(28, 36, 54);
-    public static readonly Color Sub = Color.FromArgb(96, 106, 126);
-    public static readonly Color Ok = Color.FromArgb(34, 150, 84);
+    // ---- 色票 ----
+    public static readonly Color Gray1 = Color.FromArgb(218, 218, 218), Gray2 = Color.FromArgb(194, 196, 182), Gray3 = Color.FromArgb(69, 80, 84);      // 灰 #DADADA #C2C4B6 #455054
+    public static readonly Color Blue1 = Color.FromArgb(171, 182, 203), Blue2 = Color.FromArgb(93, 117, 153), Blue3 = Color.FromArgb(56, 78, 120);      // 藍 #ABB6CB #5D7599 #384E78
+    public static readonly Color Green1 = Color.FromArgb(227, 227, 206), Green2 = Color.FromArgb(108, 149, 133), Green3 = Color.FromArgb(35, 58, 72);   // 綠 #E3E3CE #6C9585 #233A48
+    public static readonly Color Yellow1 = Color.FromArgb(247, 240, 198), Yellow2 = Color.FromArgb(230, 157, 69), Yellow3 = Color.FromArgb(158, 98, 0);   // 黃 #F7F0C6 #E69D45 #9E6200
+    public static readonly Color Red1 = Color.FromArgb(194, 117, 115), Red2 = Color.FromArgb(95, 44, 61);                      // 紅 #C27573 #5F2C3D
+    public static readonly Color Bg = Color.FromArgb(244, 244, 241);
+    public static readonly Color Accent = Blue3;
+    public static readonly Color Line = Gray1;
+    public static readonly Color Ink = Color.FromArgb(33, 40, 43);
+    public static readonly Color Sub = Gray3;
+    public static readonly Color Ok = Green2;
     public const string FontName = "Microsoft JhengHei UI";
     public static GraphicsPath Round(RectangleF r, float rad)
     {
@@ -139,7 +145,7 @@ class RoundText : RoundPanel
     {
         Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
         Controls.Add(Box); Cursor = Cursors.IBeam;
-        Box.Enter += (s, e) => { Border = Ui.Accent; BorderWidth = 1.6f; Invalidate(); };
+        Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
         Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
         Click += (s, e) => Box.Focus();
     }
@@ -171,13 +177,13 @@ class Segmented : Control
     {
         var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (var p = Ui.Round(r, 8 * Ui.F)) { using (var b = new SolidBrush(Color.FromArgb(234, 238, 245))) g.FillPath(b, p); }
+        using (var p = Ui.Round(r, 8 * Ui.F)) { using (var b = new SolidBrush(Ui.Gray1)) g.FillPath(b, p); }
         float w = r.Width / Items.Length, pad = 3 * Ui.F;
         for (int i = 0; i < Items.Length; i++)
         {
             var cell = new RectangleF(r.X + w * i + pad, r.Y + pad, w - pad * 2, r.Height - pad * 2);
             if (i == sel) using (var p = Ui.Round(cell, 6 * Ui.F)) using (var b = new SolidBrush(Ui.Accent)) g.FillPath(b, p);
-            TextRenderer.DrawText(g, Items[i], Font, Rectangle.Round(cell), i == sel ? Color.White : Ui.Sub, i == sel ? Ui.Accent : Color.FromArgb(234, 238, 245),
+            TextRenderer.DrawText(g, Items[i], Font, Rectangle.Round(cell), i == sel ? Color.White : Ui.Gray3, i == sel ? Ui.Accent : Ui.Gray1,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
@@ -187,7 +193,7 @@ class DropCard : Control
 {
     public string Title, Hint, FilePath, Badge; public Color Accent = Ui.Accent;
     public bool IsDefault; public string DefaultNote = "";   // 預設檔 → 黃色
-    static readonly Color Warn = Color.FromArgb(214, 150, 0);
+    static readonly Color Warn = Ui.Yellow2;
     bool hover, dragOver;
     public event Action<string> FileChosen;
     public event Action<string[]> FilesChosen;   // 有訂閱時，一次傳入所有檔案
@@ -221,8 +227,8 @@ class DropCard : Control
     {
         var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
         bool has = !string.IsNullOrEmpty(FilePath), def = has && IsDefault;
-        Color fill = dragOver ? Color.FromArgb(232, 240, 255) : def ? Color.FromArgb(255, 248, 219) : has ? Color.FromArgb(240, 250, 244) : hover ? Color.FromArgb(248, 250, 255) : Color.White;
-        Color border = dragOver ? Accent : def ? Color.FromArgb(232, 178, 40) : has ? Ui.Ok : hover ? Color.FromArgb(150, 172, 215) : Color.FromArgb(205, 212, 224);
+        Color fill = dragOver ? Ui.Blue1 : def ? Ui.Yellow1 : has ? Ui.Green1 : hover ? Color.FromArgb(246, 247, 250) : Color.White;
+        Color border = dragOver ? Ui.Blue2 : def ? Ui.Yellow2 : has ? Ui.Green2 : hover ? Ui.Blue1 : Ui.Gray2;
         Color mark = def ? Warn : has ? Ui.Ok : Accent;
         float bw = (has || dragOver ? 1.8f : 1.4f) * Ui.F;
         var r = new RectangleF(bw / 2 + 0.5f, bw / 2 + 0.5f, Width - bw - 1.5f, Height - bw - 1.5f);
@@ -251,7 +257,7 @@ class DropCard : Control
         else if (has) { l1 = DisplayName ?? Path.GetFileName(FilePath); l2 = Path.GetDirectoryName(FilePath); }
         else { var parts = Hint.Split(new[] { '\n' }, 2); l1 = parts[0]; l2 = parts.Length > 1 ? parts[1] : ""; }
         int y = pad + dia + Ui.S(10), lh = BodyFont.Height;
-        Color c1 = def ? Color.FromArgb(120, 82, 0) : has ? Color.FromArgb(22, 100, 55) : Ui.Sub, c2 = def ? Color.FromArgb(150, 115, 40) : has ? Color.FromArgb(90, 120, 100) : Color.FromArgb(130, 138, 155);
+        Color c1 = def ? Ui.Yellow3 : has ? Ui.Green3 : Ui.Gray3, c2 = def ? Ui.Yellow3 : has ? Ui.Green2 : Ui.Gray3;
         TextRenderer.DrawText(g, l1, has ? new Font(BodyFont, FontStyle.Bold) : BodyFont, new Rectangle(pad, y, Width - pad * 2, lh), c1, fill, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         TextRenderer.DrawText(g, l2, BodyFont, new Rectangle(pad, y + lh + Ui.S(2), Width - pad * 2, lh), c2, fill, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
     }
@@ -259,7 +265,7 @@ class DropCard : Control
 
 class FlatButton : Button
 {
-    public Color Base = Ui.Accent;
+    public Color Base = Ui.Accent, Hover = Color.Empty;
     public FlatButton()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
@@ -269,7 +275,7 @@ class FlatButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.Clear(Ui.ParentBg(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
-        Color c = !Enabled ? Color.FromArgb(196, 202, 214) : ClientRectangle.Contains(PointToClient(Cursor.Position)) ? ControlPaint.Dark(Base, 0.08f) : Base;
+        Color c = !Enabled ? Ui.Gray1 : ClientRectangle.Contains(PointToClient(Cursor.Position)) ? (Hover.IsEmpty ? ControlPaint.Dark(Base, 0.08f) : Hover) : Base;
         using (var p = Ui.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 10 * Ui.F)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
         TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
@@ -315,7 +321,7 @@ class MainForm : Form
         var title = new Label { Text = "Checklist 填表工具", Font = new Font(Ui.FontName, 17f, FontStyle.Bold), ForeColor = Ui.Ink, AutoSize = true, Location = new Point(0, S(4)) };
         var sub = new Label { Text = "拖入單線圖 → 自動讀取管控表 → 輸出 Checklist", ForeColor = Ui.Sub, AutoSize = true };
         head.Controls.Add(title); head.Controls.Add(sub);
-        lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, LinkColor = Ui.Accent, ActiveLinkColor = Color.FromArgb(30, 80, 200), LinkBehavior = LinkBehavior.HoverUnderline };
+        lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, LinkColor = Ui.Blue2, ActiveLinkColor = Ui.Blue3, LinkBehavior = LinkBehavior.HoverUnderline };
         lnkUpdate.LinkClicked += (s, e) => CheckUpdate(true);
         head.Controls.Add(lnkUpdate);
         head.Layout += (s, e) =>
@@ -358,7 +364,7 @@ class MainForm : Form
         cbKind = new Segmented { Dock = DockStyle.Fill };
         tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
         tbAn2 = new RoundText { Text = "24HR" };
-        tbTo = new RoundText(Color.FromArgb(255, 251, 226));
+        tbTo = new RoundText(Ui.Yellow1);
         tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
@@ -382,7 +388,7 @@ class MainForm : Form
             Dock = DockStyle.Fill, BackgroundColor = Color.White, BorderStyle = BorderStyle.None, AllowUserToAddRows = true, AllowUserToDeleteRows = true,
             RowHeadersWidth = S(30), AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.CellSelect,
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = Math.Max(S(36), UiFont.Height + S(14)), ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-            GridColor = Color.FromArgb(230, 234, 241), CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            GridColor = Ui.Gray1, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None, RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None
         };
         grid.ColumnHeadersDefaultCellStyle.BackColor = Color.White;
@@ -392,7 +398,7 @@ class MainForm : Form
         grid.RowHeadersDefaultCellStyle.BackColor = Color.White;
         grid.DefaultCellStyle.Font = new Font(Ui.FontName, 10f);
         grid.DefaultCellStyle.ForeColor = Ui.Ink;
-        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(225, 235, 255);
+        grid.DefaultCellStyle.SelectionBackColor = Ui.Blue1;
         grid.DefaultCellStyle.SelectionForeColor = Ui.Ink;
         grid.DefaultCellStyle.Padding = new Padding(S(4), 0, S(4), 0);
         grid.RowTemplate.Height = Math.Max(S(32), UiFont.Height + S(12));
@@ -405,7 +411,7 @@ class MainForm : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "method", HeaderText = "氣體工法(參考)", FillWeight = 14, ReadOnly = true });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "press", HeaderText = "壓力", FillWeight = 13, ReadOnly = true });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "flow", HeaderText = "流量", FillWeight = 13, ReadOnly = true });
-        foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Color.FromArgb(125, 133, 150);
+        foreach (DataGridViewColumn c in grid.Columns) if (c.ReadOnly) c.DefaultCellStyle.ForeColor = Ui.Gray3;
         grid.DataError += (s, e) => { e.ThrowException = false; };
         grid.CellEndEdit += (s, e) =>
         {
@@ -420,22 +426,22 @@ class MainForm : Form
         gridBox.Controls.Add(grid);
         root.Controls.Add(gridBox, 0, 3);
 
-        tbLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, ForeColor = Color.FromArgb(55, 64, 82), BorderStyle = BorderStyle.None, Font = new Font(Ui.FontName, 9.5f) };
+        tbLog = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, ForeColor = Ui.Gray3, BorderStyle = BorderStyle.None, Font = new Font(Ui.FontName, 9.5f) };
         var logBox = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0), Padding = new Padding(S(14), S(10), S(8), S(10)) };
         logBox.Controls.Add(tbLog);
         root.Controls.Add(logBox, 0, 4);
 
         // ---- 按鈕 ----
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
-        btnWrite = new FlatButton { Text = "輸出檔案", Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
-        btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(S(128), S(44)), Base = Ui.Ok, Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
-        btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(S(128), S(44)), Base = Color.FromArgb(108, 117, 135), Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
+        btnWrite = new FlatButton { Text = "輸出檔案", Hover = Ui.Blue2, Size = new Size(S(170), S(44)), Margin = new Padding(S(10), 0, 0, 0) };
+        btnOpen = new FlatButton { Text = "開啟檔案", Size = new Size(S(128), S(44)), Base = Ui.Green2, Hover = Ui.Green3, Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
+        btnFolder = new FlatButton { Text = "開啟資料夾", Size = new Size(S(128), S(44)), Base = Ui.Gray3, Hover = Color.FromArgb(52, 61, 64), Enabled = false, Margin = new Padding(S(10), 0, 0, 0) };
         btnWrite.Click += (s, e) => DoWrite();
         btnOpen.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start(lastOutput); };
         btnFolder.Click += (s, e) => { if (File.Exists(lastOutput)) System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + lastOutput + "\""); };
         bar.Controls.Add(btnWrite); bar.Controls.Add(btnOpen); bar.Controls.Add(btnFolder);
         // 左下角：清除此列 (作用在已開啟的 Excel)
-        var btnClear = new FlatButton { Text = "清除此列", Size = new Size(S(128), S(44)), Base = Color.FromArgb(214, 84, 70), Margin = new Padding(0) };
+        var btnClear = new FlatButton { Text = "清除此列", Size = new Size(S(128), S(44)), Base = Ui.Red1, Hover = Ui.Red2, Margin = new Padding(0) };
         btnClear.Click += (s, e) => ClearExcelRows();
         new ToolTip().SetToolTip(btnClear, "在 Excel 開啟輸出的 Checklist，選取要清除的列後按這裡，\n該列會恢復成母版的空白內容");
         var left = new Panel { Dock = DockStyle.Left, Width = S(140), Padding = new Padding(0, S(10), 0, 0), Margin = new Padding(0) };
@@ -486,7 +492,7 @@ class MainForm : Form
                     if (info != null && Updater.IsNewer(info.Version, Program.Version))
                     {
                         pendingUpdate = info;
-                        lnkUpdate.Text = "▲ 有新版 v" + info.Version + "，點此更新"; lnkUpdate.LinkColor = Color.FromArgb(220, 110, 0); RelayoutLink();
+                        lnkUpdate.Text = "▲ 有新版 v" + info.Version + "，點此更新"; lnkUpdate.LinkColor = Ui.Yellow2; RelayoutLink();
                         Log("發現新版本 v" + info.Version + (string.IsNullOrEmpty(info.Notes) ? "" : "：" + info.Notes.Replace("\n", " / ")));
                         AskUpdate(info);
                     }
@@ -784,11 +790,11 @@ class MainForm : Form
             if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { MessageBox.Show(this, "找不到 Checklist 範本，無法取得原本的內容", Text); return; }
             var t = ExcelCom.GetSelection();
             string rows = t.First == t.Last ? "第 " + t.First + " 列" : "第 " + t.First + "～" + t.Last + " 列";
-            if (MessageBox.Show(this, "要把 Excel「" + t.Book + "」的 " + rows + " 清除，恢復成母版的空白內容嗎？\n\n※ 此動作無法用 Ctrl+Z 復原；清錯的話，關閉 Excel 時選「不儲存」即可", "清除此列", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, "要把 Excel「" + t.Book + "」的 " + rows + " 清除，並把下面的列往上移嗎？\n(表格最後會補上母版的空白列)\n\n※ 此動作無法用 Ctrl+Z 復原；清錯的話，關閉 Excel 時選「不儲存」即可", "清除此列", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             int lastCol; var blank = ExcelCom.BlankRow(cardCk.FilePath, out lastCol);
             Cursor = Cursors.WaitCursor;
             ExcelCom.ClearRows(t, blank, lastCol);
-            Log("✔ 已清除 Excel「" + t.Book + "」" + rows + "，記得在 Excel 存檔");
+            Log("✔ 已清除 Excel「" + t.Book + "」" + rows + "，下方各列已往上移，記得在 Excel 存檔");
         }
         catch (Exception ex)
         {
