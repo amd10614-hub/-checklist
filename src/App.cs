@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.1.0.0")]
 
 static class Program
 {
-    public const string Version = "3.0";
+    public const string Version = "3.1";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -92,7 +92,7 @@ static class Ui
     public static float F = 1f;                       // DPI 倍率
     public static int S(float v) { return (int)Math.Round(v * F); }
     // ---- 色票 ----
-    public static readonly Color Gray1 = Color.FromArgb(218, 218, 218), Gray2 = Color.FromArgb(194, 196, 182), Gray3 = Color.FromArgb(69, 80, 84);      // 灰 #DADADA #C2C4B6 #455054
+    public static readonly Color Gray1 = Color.FromArgb(218, 218, 218), Gray2 = Color.FromArgb(238, 240, 218), Gray3 = Color.FromArgb(69, 80, 84);      // 灰 #DADADA #EEF0DA #455054
     public static readonly Color Blue1 = Color.FromArgb(171, 182, 203), Blue2 = Color.FromArgb(93, 117, 153), Blue3 = Color.FromArgb(56, 78, 120);      // 藍 #ABB6CB #5D7599 #384E78
     public static readonly Color Green1 = Color.FromArgb(227, 227, 206), Green2 = Color.FromArgb(108, 149, 133), Green3 = Color.FromArgb(55, 97, 60);   // 綠 #E3E3CE #6C9585 #37613C
     public static readonly Color Yellow1 = Color.FromArgb(247, 240, 198), Yellow2 = Color.FromArgb(230, 157, 69), Yellow3 = Color.FromArgb(158, 98, 0);   // 黃 #F7F0C6 #E69D45 #9E6200
