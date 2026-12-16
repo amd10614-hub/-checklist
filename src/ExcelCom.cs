@@ -12,7 +12,7 @@ static class ExcelCom
     static void Set(object o, string name, params object[] args) { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, args); }
     static object Call(object o, string name, params object[] args) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args); }
 
-    public class Target { public object App, Sheet; public string Book, SheetName; public int First, Last, DataFirst, DataLast; }
+    public class Target { public object App, Sheet; public string Book, SheetName, Kind; public Layout Layout; public int First, Last, DataFirst, DataLast; }
 
     // 抓目前 Excel 的選取範圍
     public static Target GetSelection()
@@ -29,20 +29,24 @@ static class ExcelCom
         object sel = Get(app, "Selection");
         int row = Convert.ToInt32(Get(sel, "Row"));
         int cnt = Convert.ToInt32(Get(Get(sel, "Rows"), "Count"));
-        // 資料列範圍：第 14 列到「填寫說明」前一列
-        int last = 26;
-        for (int r = 15; r < 400; r++)
+        // 依 Title 頁判斷是 SG / BG / NG 表單
+        string title = null;
+        try { title = Convert.ToString(Get(Get(Get(book, "Worksheets", "Title"), "Range", "A4"), "Value2")); } catch { }
+        string kind = Layout.KindOfTitle(title); var L = Layout.For(kind);
+        // 資料列範圍：表格第一列到「填寫說明」前一列
+        int last = L.TemplateLastRow;
+        for (int r = L.FirstRow + 1; r < 400; r++)
         {
-            string a = Convert.ToString(Get(Get(sheet, "Range", "A" + r), "Value2"));
-            if (a != null && a.Contains("填寫說明")) { last = r - 1; break; }
+            bool hit = false;
+            for (int c = 0; c < 4 && !hit; c++) { string v = Convert.ToString(Get(Get(sheet, "Range", Col(c) + r), "Value2")); if (v != null && v.Contains("填寫說明")) hit = true; }
+            if (hit) { last = r - 1; break; }
         }
-        var t = new Target { App = app, Sheet = sheet, SheetName = sname, Book = Convert.ToString(Get(book, "Name")), DataFirst = ChecklistWriter.FirstRow, DataLast = last };
+        var t = new Target { App = app, Sheet = sheet, SheetName = sname, Book = Convert.ToString(Get(book, "Name")), Kind = kind, Layout = L, DataFirst = L.FirstRow, DataLast = last };
         t.First = Math.Max(row, t.DataFirst); t.Last = Math.Min(row + cnt - 1, t.DataLast);
         if (t.First > t.Last) throw new Exception("選取的是第 " + row + (cnt > 1 ? "～" + (row + cnt - 1) : "") + " 列，不在氣體資料列內 (第 " + t.DataFirst + "～" + t.DataLast + " 列)。");
         return t;
     }
 
-    public const int MinLastRow = 26;   // 母版表格到第 26 列
 
     // 刪除此列：整列刪除 (Excel 的「刪除列」)，下面的列自動往上移；
     // 刪完若表格最後一列少於第 26 列，複製最後一列插入在下面，並清成母版空白內容，補回到第 26 列
@@ -61,7 +65,7 @@ static class ExcelCom
             }
             else Call(Get(Get(t.Sheet, "Range", t.First + ":" + t.Last), "EntireRow"), "Delete", -4162);   // xlShiftUp
             int last = Math.Max(t.DataFirst, t.DataLast - k);
-            int add = MinLastRow - last;
+            int add = t.Layout.TemplateLastRow - last;
             if (add > 0)
             {
                 Call(Get(Get(t.Sheet, "Range", last + ":" + last), "EntireRow"), "Copy");
@@ -106,23 +110,21 @@ static class ExcelCom
     public static string Col(int i) { string s = ""; i++; while (i > 0) { int m = (i - 1) % 26; s = (char)('A' + m) + s; i = (i - 1) / 26; } return s; }
 
     // 從 Checklist 範本讀出空白資料列 (表格最後一列) 的內容
-    public static Dictionary<int, string> BlankRow(string template, out int lastCol)
+    public static Dictionary<int, string> BlankRow(string template, Layout L, out int lastCol)
     {
         var x = new XlsxReader(template);
         string sheet = x.SheetNames.First(n => n.IndexOf("supervisor", StringComparison.OrdinalIgnoreCase) >= 0);
         var rows = new Dictionary<int, Dictionary<int, string>>(); int instr = -1;
         foreach (var r in x.Rows(sheet))
         {
-            if (r.Key < ChecklistWriter.FirstRow) continue;
+            if (r.Key < L.FirstRow) continue;
             rows[r.Key] = r.Value;
-            string a; if (r.Value.TryGetValue(0, out a) && a.Contains("填寫說明")) { instr = r.Key; break; }
+            if (r.Value.Where(kv => kv.Key < 4).Any(kv => kv.Value.Contains("填寫說明"))) { instr = r.Key; break; }
         }
-        int tpl = instr > 0 ? instr - 2 : ChecklistWriter.FirstRow + 11;   // 母版第 25 列
+        int tpl = instr > 0 ? instr - 1 : L.TemplateLastRow;   // 母版表格最後一列 = 空白列
         Dictionary<int, string> res; if (!rows.TryGetValue(tpl, out res)) res = new Dictionary<int, string>();
-        // 範本空白列的資料欄位本來就是空的；保險起見把會被程式填入的欄位清空
-        foreach (int c in new[] { 0, 3, 9, 19, 21, 22, 23, 24 }) res.Remove(c);
-        lastCol = 44;   // A..AS
-        foreach (var k in rows.Values.SelectMany(v => v.Keys)) lastCol = Math.Min(60, Math.Max(lastCol, k));
+        lastCol = 44;
+        foreach (var k in rows.Values.SelectMany(v => v.Keys)) lastCol = Math.Min(70, Math.Max(lastCol, k));
         return res;
     }
 }

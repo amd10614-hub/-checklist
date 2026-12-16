@@ -7,11 +7,11 @@
 ## 使用方式
 
 1. 拖入 **單線圖 PDF**（SG 或 BG），或 **繪圖用 Excel**（含 Component / BG / SG / LS / 圖框 分頁；類型切換 SG/BG 會自動改讀對應分頁）
-2. **Checklist 範本**：已內建母版（`templates/Checklist_master.xlsx`），不用拖入；卡片顯示黃色＋「預設」。拖入其他 Checklist 可改用自訂範本，在卡片上按右鍵可「恢復內建母版」或「另存母版到…」
+2. **Checklist 範本**：已內建三份母版，依類型自動選用——SG：`templates/Checklist_master.xlsx`（Special Gas）、BG：`Checklist_master_BG.xlsx`（Bulk Gas）、NG：`Checklist_master_NG.xlsx`（Natural Gas），不用拖入；卡片顯示黃色＋「預設」。拖入其他 Checklist 可改用自訂範本，在卡片上按右鍵可「恢復內建母版」或「另存母版到…」
 3. **工程管控表**：自動讀取（卡片黃色＋「預設」）；拖入其他檔案則改用該檔（卡片綠色）。預設位置
    `S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光管控表` 內最新的「后里美光-工程管控表-*.xlsx」
 4. 填入「設備負責人/分機」，確認畫面上的欄位與表格（皆可修改）
-5. 按 **輸出檔案** → 在單線圖同一資料夾產生 `機台碼-SG-Checklist.xlsx` / `機台碼-BG-Checklist.xlsx`（已存在會覆蓋）
+5. 按 **輸出檔案**（BG 圖裡有 NG 時，NG 另外輸出一份 `機台碼-NG-Checklist.xlsx`，共 2 份） → 在單線圖同一資料夾產生 `機台碼-SG-Checklist.xlsx` / `機台碼-BG-Checklist.xlsx`（已存在會覆蓋）
 
 也可以把檔案直接拖到 exe 圖示上開啟。
 
@@ -34,12 +34,25 @@
 3. 修改 `version.txt`：第 1 行版本號、第 2 行 exe 檔名、第 3 行起更新說明
 4. commit + push 到 main
 
+## 三種表單的欄位位置
+
+| 欄位 | SG (Special Gas) | BG (Bulk Gas) | NG (Natural Gas) |
+|---|---|---|---|
+| 工程名稱 / 申請日期 / 會勘日期 | E3 / AN3 / AD4 | E3 / AM3 / AC4 | F3 / AL3 / (無) |
+| 機台碼 / 設備負責人 | E5 / AN5 | E5 / AM5 | F4 / (無) |
+| 資料列 | 14～26 | 14～25 | 12～16 |
+| 氣體 / Take-off | A / D | A / J | B / E |
+| 其他 | J AN2、T 加熱帶 (V/W/X)、Y Component、AB 設備位置 | D 管路材質、M AN2、O/S G級氣體(CDA/PCDA/GN2/GO2)填 NA、U 設備位置 | I 樓層/柱位、K 管路材質、Q Component、U 設備樓層、W 尺寸 |
+
+管路材質取圖面管材 (EP/BA/AP)，圖面沒有時照表單說明 (AP: CDA；BA: PCDA, GN2, GO2；EP: XCDA, AN2, AO2, AHe, AAr)。
+
 ## 填寫規則
 
 | Checklist 欄位 | 來源 |
 |---|---|
 | 機台碼 Tool Name (E5) | SG 圖 `LOCATION_ID` / BG 圖 `EQ`；若管控表以檔名或 MiCAP 比對到，改用管控表 EQ ID |
-| 工程名稱 Project (E3) | `機台碼_Special Gas_Hookup` / `機台碼_Bult Gas_Hookup` |
+| 工程名稱 Project (E3) | `機台碼_Special Gas_Hookup` / `機台碼_Bulk Gas_Hookup` / `機台碼_Natural Gas_Hookup` |
+| Title 頁標題 | SG：Special Gas；BG：Bulk Gas；NG：Natural Gas（「MTF FA - TI … Hook up Checklist / 二次配… 系統安裝作業點檢表」） |
 | 申請日期 Apply Date (AN3) | 管控表 PRE HOOK UP「會勘日」 |
 | 會勘日期 Site Inspection Date (AD4) | 管控表 HOOK-UP 主機台/附屬設備 (CDA/GN2/PN2)「會勘日 (TURN OVER)」（SG、BG 相同）；「美光FSR」分頁的機台讀 HOOK-UP B/G「會勘日」 |
 | 設備負責人/分機 (AN5) | 手動輸入 |

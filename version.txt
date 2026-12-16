@@ -1,4 +1,5 @@
-4.1
+4.2
 Checklist填表工具.exe
-修正：之前拖入過舊的 Checklist 時，會一直用舊範本而不是新母版
-內建母版更新後，自動改用新母版
+BG 改用 Bulk Gas 表單、Bult 全改 Bulk
+BG 圖裡有 NG 時，另外輸出 NG (Natural Gas) Checklist，共 2 份
+內建 SG / BG / NG 三份母版

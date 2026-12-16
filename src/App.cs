@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.2.0.0")]
 
 static class Program
 {
-    public const string Version = "4.1";
+    public const string Version = "4.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -47,8 +47,11 @@ static class Program
 // 共用流程 (GUI 與 CLI 同一套規則)
 static class Engine
 {
-    public static string ProjectName(string tool, string kind) { return tool + (kind == "BG" ? "_Bult Gas_Hookup" : "_Special Gas_Hookup"); }
-    public static string An2(string kind) { return kind == "BG" ? "2HR" : "24HR"; }
+    public static string GasTitle(string kind) { return kind == "BG" ? "Bulk Gas" : kind == "NG" ? "Natural Gas" : "Special Gas"; }
+    public static string ProjectName(string tool, string kind) { return tool + "_" + GasTitle(kind) + "_Hookup"; }
+    // NG (Natural Gas) 要從 BG 拉出來另外一份 Checklist
+    public static bool IsNG(string gas) { var n = MethodTable.Norm(gas); return n == "NG" || n == "NATURALGAS"; }
+    public static string An2(string kind) { return kind == "BG" || kind == "NG" ? "2HR" : "24HR"; }
     public static string Heat(GasLine g) { return MethodTable.IsHeat(MethodTable.Lookup(g.Gas)) || g.SpecHasHeat ? "Y" : "NA"; }
 
     // 同一個 port (Take-off No.) 有多條管線時只保留第一條；NA 不合併
@@ -82,6 +85,7 @@ static class Engine
             else log("管控表找不到此機台");
         }
         d.Project = ProjectName(d.Tool, di.Kind);
+        d.GasTitle = GasTitle(di.Kind); d.Kind = di.Kind;
         return d;
     }
 }
@@ -367,11 +371,11 @@ class MainForm : Form
         cardPdf.FilesChosen += fs => RouteFiles(fs);
         cardCk.FileChosen += f => SetChecklist(f);
         var ckMenu = new ContextMenuStrip();
-        ckMenu.Items.Add("恢復內建母版", null, (s, e) => UseMaster(true));
+        ckMenu.Items.Add("恢復內建母版 (目前類型)", null, (s, e) => UseMaster(true));
         ckMenu.Items.Add("另存母版到…", null, (s, e) =>
         {
-            string m = Master.Extract(); if (m == null) return;
-            using (var d = new SaveFileDialog { FileName = Master.DisplayName, Filter = "Excel|*.xlsx" })
+            string m = Master.Extract(Kind); if (m == null) return;
+            using (var d = new SaveFileDialog { FileName = Master.DisplayName(Kind), Filter = "Excel|*.xlsx" })
                 if (d.ShowDialog(this) == DialogResult.OK) { File.Copy(m, d.FileName, true); File.SetAttributes(d.FileName, FileAttributes.Normal); Log("母版已另存：" + d.FileName); }
         });
         cardCk.ContextMenuStrip = ckMenu;
@@ -571,50 +575,79 @@ class MainForm : Form
         RouteFiles(startArgs.Where(File.Exists).ToArray());
     }
 
+    // 每種表單 (SG / BG / NG) 各自的自訂範本；沒有就用內建母版
+    readonly Dictionary<string, string> customTpl = new Dictionary<string, string>();
+    string TemplateFor(string kind)
+    {
+        string c; if (customTpl.TryGetValue(kind, out c) && !string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+        return Master.Extract(kind);
+    }
+    static string KindName(string k) { return k == "BG" ? "Bulk Gas" : k == "NG" ? "Natural Gas" : "Special Gas"; }
+    void RefreshCkCard()
+    {
+        try
+        {
+            string k = Kind, c; bool custom = customTpl.TryGetValue(k, out c) && !string.IsNullOrEmpty(c) && File.Exists(c);
+            cardCk.Title = "Checklist 範本 (" + k + ")";
+            cardCk.FilePath = TemplateFor(k); cardCk.IsDefault = !string.IsNullOrEmpty(cardCk.FilePath);
+            cardCk.DefaultNote = custom ? "自訂範本，拖入可更換 (右鍵可恢復母版)" : "內建 " + KindName(k) + " 母版，拖入可更換";
+            cardCk.Invalidate();
+        }
+        catch (Exception ex) { Log("✖ 母版載入失敗：" + ex.Message); }
+    }
+
     void LoadSettings()
     {
         try
         {
-            string custom = null, savedSig = null;
+            var vals = new Dictionary<string, string>();
             if (File.Exists(settingsFile))
                 foreach (var line in File.ReadAllLines(settingsFile, Encoding.UTF8))
                 {
-                    int i = line.IndexOf('='); if (i < 0) continue; string k = line.Substring(0, i), v = line.Substring(i + 1);
-                    if (k == "to") tbTo.Text = v;
-                    if (k == "checklist") custom = v;
-                    if (k == "master") savedSig = v;
+                    int i = line.IndexOf('='); if (i < 0) continue;
+                    vals[line.Substring(0, i)] = line.Substring(i + 1);
                 }
-            if (!string.IsNullOrEmpty(custom) && File.Exists(custom) && !Master.IsMaster(custom))
+            string v;
+            if (vals.TryGetValue("to", out v)) tbTo.Text = v;
+            // 舊版設定 (checklist= / master=) 視為 SG
+            if (vals.TryGetValue("checklist", out v) && !vals.ContainsKey("checklist_SG")) vals["checklist_SG"] = v;
+            if (vals.TryGetValue("master", out v) && !vals.ContainsKey("master_SG")) vals["master_SG"] = v;
+            foreach (var k in Master.Kinds)
             {
+                string custom, sig;
+                vals.TryGetValue("checklist_" + k, out custom); vals.TryGetValue("master_" + k, out sig);
+                if (string.IsNullOrEmpty(custom) || !File.Exists(custom) || Master.IsMaster(custom)) continue;
                 // 程式內建的母版換新了 → 自訂範本作廢，改用新母版
-                if (Master.Available && savedSig != Master.Signature())
-                    Log("⚠ 內建母版已更新，改用新母版 (原本的自訂範本：" + Path.GetFileName(custom) + "；要用它請再拖入一次)");
-                else { cardCk.FilePath = custom; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("預設 Checklist (自訂)：" + Path.GetFileName(custom) + "　※ 不是內建母版，右鍵卡片可恢復母版"); }
+                if (Master.Available(k) && sig != Master.Signature(k))
+                    Log("⚠ 內建 " + k + " 母版已更新，改用新母版 (原本的自訂範本：" + Path.GetFileName(custom) + "；要用它請再拖入一次)");
+                else { customTpl[k] = custom; Log(k + " Checklist 使用自訂範本：" + Path.GetFileName(custom) + "　※ 右鍵卡片可恢復母版"); }
             }
         }
         catch { }
-        if (string.IsNullOrEmpty(cardCk.FilePath)) UseMaster(false);
+        RefreshCkCard();
     }
 
-    // 使用內建母版
+    // 目前類型改回內建母版
     void UseMaster(bool save)
     {
-        try
-        {
-            string m = Master.Extract();
-            if (m == null) { Log("⚠ 此版本沒有內建 Checklist 母版，請拖入 Checklist"); return; }
-            cardCk.FilePath = m; cardCk.IsDefault = true; cardCk.DefaultNote = "內建母版，拖入可更換"; cardCk.Invalidate();
-            Log("預設 Checklist：內建母版");
-            if (save) SaveSettings();
-        }
-        catch (Exception ex) { Log("✖ 母版載入失敗：" + ex.Message); }
+        customTpl.Remove(Kind);
+        RefreshCkCard();
+        Log(Kind + " Checklist：改用內建母版");
+        if (save) SaveSettings();
     }
     void SaveSettings()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(settingsFile));
-            File.WriteAllLines(settingsFile, new[] { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", ""), "checklist=" + (Master.IsMaster(cardCk.FilePath) ? "" : cardCk.FilePath ?? ""), "master=" + (Master.Available ? Master.Signature() : "") }, Encoding.UTF8);
+            var lines = new List<string> { "to=" + tbTo.Text.Replace("\n", " ").Replace("\r", "") };
+            foreach (var k in Master.Kinds)
+            {
+                string c; customTpl.TryGetValue(k, out c);
+                lines.Add("checklist_" + k + "=" + (c ?? ""));
+                lines.Add("master_" + k + "=" + (Master.Available(k) ? Master.Signature(k) : ""));
+            }
+            File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
         catch { }
     }
@@ -636,7 +669,14 @@ class MainForm : Form
         catch (Exception ex) { Log("讀取失敗：" + ex.Message); }
     }
 
-    void SetChecklist(string f) { cardCk.FilePath = f; cardCk.IsDefault = true; cardCk.DefaultNote = "自訂範本，拖入可更換 (右鍵可恢復母版)"; cardCk.Invalidate(); Log("已更換預設 Checklist：" + Path.GetFileName(f)); SaveSettings(); }
+    // 拖入 Checklist：依 Title 頁判斷是 SG / BG / NG 表單，設為該類型的自訂範本
+    void SetChecklist(string f)
+    {
+        string k = Master.KindOfFile(f);
+        customTpl[k] = f;
+        Log("已設定 " + k + " (" + KindName(k) + ") 的 Checklist 範本：" + Path.GetFileName(f));
+        RefreshCkCard(); SaveSettings();
+    }
 
     // 一次拖入多個檔案：非 PDF 先處理，所有 PDF 合併成同一份單線圖
     void RouteFiles(string[] files)
@@ -729,7 +769,7 @@ class MainForm : Form
             // POU / 管材 放到滑鼠提示
             string tip = (g.Dest + (g.Spec.Length > 0 ? "\n" + g.Spec : "")).Trim();
             grid.Rows[ri].Cells["press"].ToolTipText = tip; grid.Rows[ri].Cells["flow"].ToolTipText = tip;
-            grid.Rows[ri].Tag = g.SpecHasHeat;
+            grid.Rows[ri].Tag = g;   // 保留圖面原始資料 (管徑、管材等)
         }
         Log("讀取：" + Path.GetFileName(f) + "  →  " + drawing.Kind + "，機台碼 = " + drawing.ToolCode
             + (drawing.ToolAlias != "" ? " (原 " + drawing.ToolAlias + ")" : "") + (drawing.Micap != "" ? "，MiCAP " + drawing.Micap : "") + "，共 " + drawing.Lines.Count + " 條管線");
@@ -740,6 +780,7 @@ class MainForm : Form
 
     void OnKindChanged()
     {
+        RefreshCkCard();
         if (busy) return;
         if (excelPath != null && drawing != null && drawing.Kind != Kind) { LoadExcelDrawing(excelPath, Kind); return; }
         if (pdfParts != null && drawing != null && drawing.Kind != Kind && pdfParts.Any(p => p.Kind == Kind)) { ShowMergedPdf(Kind); return; }
@@ -753,7 +794,7 @@ class MainForm : Form
         {
             if (r.IsNewRow) continue; string m = MethodTable.Lookup(Convert.ToString(r.Cells["gas"].Value));
             r.Cells["method"].Value = m ?? "(未列於工法表)";
-            bool specHeat = r.Tag is bool && (bool)r.Tag;
+            bool specHeat = r.Tag is GasLine && ((GasLine)r.Tag).SpecHasHeat;
             r.Cells["heat"].Value = MethodTable.IsHeat(m) || specHeat ? "Y" : "NA";
         }
     }
@@ -828,14 +869,15 @@ class MainForm : Form
         string name = delete ? "刪除此列" : "清除資料";
         try
         {
-            if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { MessageBox.Show(this, "找不到 Checklist 範本，無法取得原本的空白內容", Text); return; }
             var t = ExcelCom.GetSelection();
+            string tpl = TemplateFor(t.Kind);
+            if (string.IsNullOrEmpty(tpl) || !File.Exists(tpl)) { MessageBox.Show(this, "找不到 " + t.Kind + " Checklist 範本，無法取得原本的空白內容", Text); return; }
             string rows = t.First == t.Last ? "第 " + t.First + " 列" : "第 " + t.First + "～" + t.Last + " 列";
             string q = delete
-                ? "要刪除 Excel「" + t.Book + "」的 " + rows + " 嗎？\n(整列刪除，下面的列往上移；表格少於第 " + ExcelCom.MinLastRow + " 列時會在下面補回空白列)"
+                ? "要刪除 Excel「" + t.Book + "」的 " + rows + " 嗎？\n(整列刪除，下面的列往上移；表格少於第 " + t.Layout.TemplateLastRow + " 列時會在下面補回空白列)"
                 : "要清除 Excel「" + t.Book + "」" + rows + " 的資料嗎？\n(恢復成母版的空白內容，不刪列、不移動)";
             if (MessageBox.Show(this, q + "\n\n※ 此動作無法用 Ctrl+Z 復原；做錯的話，關閉 Excel 時選「不儲存」即可", name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            int lastCol; var blank = ExcelCom.BlankRow(cardCk.FilePath, out lastCol);
+            int lastCol; var blank = ExcelCom.BlankRow(tpl, t.Layout, out lastCol);
             Cursor = Cursors.WaitCursor;
             if (delete)
             {
@@ -860,7 +902,6 @@ class MainForm : Form
     void DoWrite()
     {
         grid.EndEdit();
-        if (string.IsNullOrEmpty(cardCk.FilePath) || !File.Exists(cardCk.FilePath)) { Log("✖ 請先拖入 Checklist"); MessageBox.Show(this, "請先拖入 Checklist 範本", Text); return; }
         if (drawing == null && grid.Rows.Count <= 1) { Log("✖ 請先拖入單線圖"); MessageBox.Show(this, "請先拖入單線圖", Text); return; }
         if (lastCtl == null && tbApply.Text == "" && tbInspect.Text == "") RunLookup();
         bool b1, b2;
@@ -875,8 +916,10 @@ class MainForm : Form
             if (r.IsNewRow) continue;
             string gas = Convert.ToString(r.Cells["gas"].Value).Trim();
             if (gas == "") continue;
+            var src = r.Tag as GasLine;
             data.Lines.Add(new GasLine
             {
+                Size = src != null ? src.Size : "", Material = src != null ? src.Material : "", Flow = src != null ? src.Flow : "", Pressure = src != null ? src.Pressure : "",
                 Gas = gas, TakeOff = Convert.ToString(r.Cells["take"].Value).Trim(), Component = Convert.ToString(r.Cells["comp"].Value).Trim(), Floor = DrawingParser.NormFloor(Convert.ToString(r.Cells["floor"].Value)),
                 Heating = Convert.ToString(r.Cells["heat"].Value) == "Y" ? "Y" : "NA"
             });
@@ -884,25 +927,51 @@ class MainForm : Form
         if (data.Lines.Count == 0) { Log("✖ 沒有可寫入的管線"); return; }
         if (string.IsNullOrEmpty(data.ToExt)) Log("⚠ 設備負責人/分機 未填");
 
-        // 檔名：機台碼-SG/BG-Checklist.xlsx，存在單線圖同一資料夾 (沒有單線圖時存在 Checklist 範本旁)
+        // 檔名：機台碼-SG/BG/NG-Checklist.xlsx，存在單線圖同一資料夾 (沒有單線圖時存在 Checklist 範本旁)
         // TODO(待修正)：存檔位置待確認，見 TODO.md
         string dir = !string.IsNullOrEmpty(cardPdf.FilePath) && File.Exists(cardPdf.FilePath) ? Path.GetDirectoryName(cardPdf.FilePath)
-            : Master.IsMaster(cardCk.FilePath) ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : Path.GetDirectoryName(cardCk.FilePath);
+            : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string tool = Regex.Replace(data.Tool, @"[^\p{L}\p{N}._\-]", "_"); if (tool == "") tool = "未命名";
-        string outp = Path.Combine(dir, tool + "-" + Kind + "-Checklist.xlsx");
-        if (string.Equals(outp, cardCk.FilePath, StringComparison.OrdinalIgnoreCase)) { MessageBox.Show(this, "輸出檔名與 Checklist 範本相同，請改用別的範本檔名", Text); return; }
-        if (File.Exists(outp))
+
+        // BG 圖裡的 NG 另外輸出一份 NG Checklist
+        var jobs = new List<KeyValuePair<string, ChecklistData>>();
+        var ng = Kind == "BG" ? data.Lines.Where(l => Engine.IsNG(l.Gas)).ToList() : new List<GasLine>();
+        var main = data.Lines.Except(ng).ToList();
+        if (main.Count > 0) { data.Lines = main; data.Kind = Kind; data.GasTitle = Engine.GasTitle(Kind); jobs.Add(new KeyValuePair<string, ChecklistData>(Kind, data)); }
+        if (ng.Count > 0)
         {
-            try { using (File.Open(outp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
-            catch (IOException) { MessageBox.Show(this, Path.GetFileName(outp) + " 正在被開啟 (例如 Excel)，請先關閉再輸出", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            Log("覆蓋舊檔：" + Path.GetFileName(outp));
+            var nd = new ChecklistData
+            {
+                Project = Engine.ProjectName(data.Tool, "NG"), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
+                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, GasTitle = Engine.GasTitle("NG"), Lines = ng, Kind = "NG"
+            };
+            jobs.Add(new KeyValuePair<string, ChecklistData>("NG", nd));
+            Log("BG 圖中有 NG " + ng.Count + " 條 → 另外輸出 NG (Natural Gas) Checklist");
+        }
+        var outs = jobs.Select(j => Path.Combine(dir, tool + "-" + j.Key + "-Checklist.xlsx")).ToList();
+        var tpls = jobs.Select(j => TemplateFor(j.Key)).ToList();
+        for (int i = 0; i < jobs.Count; i++)
+            if (string.IsNullOrEmpty(tpls[i]) || !File.Exists(tpls[i])) { MessageBox.Show(this, "找不到 " + jobs[i].Key + " Checklist 範本", Text); return; }
+        foreach (var outp in outs)
+        {
+            if (tpls.Any(t => string.Equals(outp, t, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show(this, "輸出檔名與 Checklist 範本相同，請改用別的範本檔名", Text); return; }
+            if (File.Exists(outp))
+            {
+                try { using (File.Open(outp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+                catch (IOException) { MessageBox.Show(this, Path.GetFileName(outp) + " 正在被開啟 (例如 Excel)，請先關閉再輸出", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                Log("覆蓋舊檔：" + Path.GetFileName(outp));
+            }
         }
         Cursor = Cursors.WaitCursor;
         try
         {
-            ChecklistWriter.Write(cardCk.FilePath, outp, data, Log);
-            lastOutput = outp; btnOpen.Enabled = btnFolder.Enabled = true; btnOpen.Invalidate(); btnFolder.Invalidate();
-            Log("✔ 已輸出：" + outp);
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                ChecklistWriter.Write(tpls[i], outs[i], jobs[i].Value, Log);
+                Log("✔ 已輸出：" + outs[i]);
+            }
+            lastOutput = outs[0]; btnOpen.Enabled = btnFolder.Enabled = true; btnOpen.Invalidate(); btnFolder.Invalidate();
+            if (jobs.Count > 1) MessageBox.Show(this, "已輸出 " + jobs.Count + " 份：\n" + string.Join("\n", outs.Select(Path.GetFileName)), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             SaveSettings();
         }
         catch (Exception ex)

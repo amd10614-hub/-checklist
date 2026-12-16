@@ -15,6 +15,8 @@ class GasLine
     public string Gas = "", TakeOff = "NA", Component = "", Dest = "", Spec = "", Heating = "NA", Source = "";
     public string Flow = "", Pressure = "";   // 圖面流量 / 壓力 (含單位)
     public string Floor = "";                 // 樓層 (L30 格式)
+    public string Size = "";                  // 管徑 (POU 端，例 1/2")
+    public string Material = "";              // 管路材質 EP / BA / AP (圖面管材)
     public string FlowPressure()
     {
         var parts = new System.Collections.Generic.List<string>();
@@ -169,6 +171,7 @@ static class DrawingParser
             {
                 var gl = new GasLine();
                 string id = rxDest.Match(d.T).Groups[1].Value; gl.Dest = d.T;
+                var szm = Regex.Match(d.T, @"^\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|A|'')?)"); if (szm.Success) gl.Size = szm.Groups[1].Value.Replace("”", "\"").Replace("″", "\"").Replace("''", "\"").Trim();
                 if (id.ToUpperInvariant().Contains("-SG-")) sgHits++; if (id.ToUpperInvariant().Contains("-BG-")) bgHits++;
                 // component: 目的地正下方
                 var comp = ch.Where(c => c != d && c.Y > d.Y + 0.3 * d.S && c.Y < d.Y + 2.4 * d.S && XOverlap(c, d, d.S) && !rxDest.IsMatch(c.T))
@@ -206,7 +209,11 @@ static class DrawingParser
                     }
                     var spec = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.3 * d.S && (c.T.ToUpperInvariant().Contains("SUS") || c.T.Contains("加熱") || c.T.ToUpperInvariant().Contains("TUBE")))
                                  .OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
-                    if (spec != null) { gl.Spec = spec.T; gl.SpecHasHeat = spec.T.Contains("加熱"); }
+                    if (spec != null)
+                    {
+                        gl.Spec = spec.T; gl.SpecHasHeat = spec.T.Contains("加熱");
+                        var mm = Regex.Matches(spec.T.ToUpperInvariant(), @"(?<![A-Z])(EP|BA|AP)(?![A-Z])"); if (mm.Count > 0) gl.Material = mm[mm.Count - 1].Value;
+                    }
                 }
                 else info.Notes.Add("找不到 " + id + " 的氣源 (請手動填氣體名稱)");
                 gl.InLocalSupply = localHdr != null && d.Y > localHdr.Value;
@@ -587,10 +594,73 @@ static class ControlTable
     }
 }
 
+// ======================= 三種 Checklist 的欄位位置 =======================
+class Layout
+{
+    public string Kind; public int FirstRow, TemplateLastRow;
+    public string Project, Apply, Inspect, Tool, ToExt; public string[] ClearHeader = new string[0];
+    public string Gas, Take, An2, Heat, Comp, Loc, Material, Floor, Size;
+    public string[] HeatDetail = new string[0], GradeGNA = new string[0];
+    public Func<string, string, string, string> LocText;
+
+    public static Layout For(string kind)
+    {
+        switch (kind)
+        {
+            case "BG":   // MTF FA - TI Bulk Gas Hook up Checklist
+                return new Layout
+                {
+                    Kind = "BG", FirstRow = 14, TemplateLastRow = 25,
+                    Project = "E3", Apply = "AM3", Inspect = "AC4", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4" },
+                    Gas = "A", Material = "D", Take = "J", An2 = "M", Loc = "U", GradeGNA = new[] { "O", "S" },
+                    LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
+                };
+            case "NG":   // MTF FA - TI Natural Gas Hook up Checklist
+                return new Layout
+                {
+                    Kind = "NG", FirstRow = 12, TemplateLastRow = 16,
+                    Project = "F3", Apply = "AL3", Inspect = null, Tool = "F4", ToExt = null,
+                    Gas = "B", Take = "E", Loc = "I", Material = "K", Comp = "Q", Floor = "U", Size = "W",
+                    LocText = (f, col, tool) => "樓層: " + f + "\n柱位: " + col + "\n機台碼: " + tool
+                };
+            default:     // MTF FA - TI Special Gas Hook up Checklist
+                return new Layout
+                {
+                    Kind = "SG", FirstRow = 14, TemplateLastRow = 26,
+                    Project = "E3", Apply = "AN3", Inspect = "AD4", Tool = "E5", ToExt = "AN5",
+                    Gas = "A", Take = "D", An2 = "J", Heat = "T", HeatDetail = new[] { "V", "W", "X" }, Comp = "Y", Loc = "AB",
+                    LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
+                };
+        }
+    }
+    // Title 頁標題判斷是哪一種表單
+    public static string KindOfTitle(string title)
+    {
+        title = title ?? "";
+        if (title.Contains("Bulk Gas")) return "BG";
+        if (title.Contains("Natural Gas")) return "NG";
+        return "SG";
+    }
+    // G 級氣體：PARTICLE / HE 測試填 NA
+    public static bool IsGradeG(string gas) { var n = MethodTable.Norm(gas); return n == "CDA" || n == "PCDA" || n == "GN2" || n == "GO2"; }
+    // 管路材質：圖面管材優先；否則照表單說明 (AP: CDA；BA: PCDA, GN2, GO2；EP: XCDA, AN2, AO2, AHe, AAr)
+    public static string MaterialOf(GasLine g)
+    {
+        if (!string.IsNullOrEmpty(g.Material)) return g.Material;
+        var n = MethodTable.Norm(g.Gas);
+        if (n == "CDA" || n == "NG") return "AP";
+        if (n == "PCDA" || n == "GN2" || n == "GO2") return "BA";
+        if (n == "XCDA" || Regex.IsMatch(n, @"^[AP](N2|O2|HE|AR)$")) return "EP";
+        return "";
+    }
+}
+
 // ======================= Checklist 寫入 =======================
 class ChecklistData
 {
     public string Project, Tool, ToExt, An2Source, Column = "";
+    public string GasTitle = "Special Gas";   // Title 頁標題：Special Gas / Bulk Gas / Natural Gas
+    public string Kind = "SG";                // SG / BG / NG：決定用哪種表單的欄位位置
     public DateTime? ApplyDate, InspectDate;
     public List<GasLine> Lines = new List<GasLine>();
 }
@@ -599,7 +669,6 @@ static class ChecklistWriter
 {
     const string NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     static XName X(string n) { return XName.Get(n, NS); }
-    public const int FirstRow = 14;
 
     public static int Capacity(string template)
     {
@@ -612,22 +681,18 @@ static class ChecklistWriter
         File.SetAttributes(output, FileAttributes.Normal);
         using (var z = ZipFile.Open(output, ZipArchiveMode.Update))
         {
+            var L = Layout.For(data.Kind);
             string sheetPath = FindSheet(z, "supervisor");
             if (sheetPath == null) throw new Exception("Checklist 內找不到「check list for supervisor」工作表");
             var entry = z.GetEntry(sheetPath);
             XDocument xd; using (var s = entry.Open()) xd = XDocument.Load(s, LoadOptions.PreserveWhitespace);
             var sd = xd.Root.Element(X("sheetData"));
 
-            // 找出表格的最後一列 (第 14 列起，到「填寫說明」之前)
-            int lastRow = FirstRow + 12;
-            foreach (var r in sd.Elements(X("row")))
-            {
-                int rn = (int)r.Attribute("r"); if (rn <= FirstRow) continue;
-                var a = r.Elements(X("c")).FirstOrDefault(c => (string)c.Attribute("r") == "A" + rn);
-                string txt = a == null ? null : CellText(z, a);
-                if (txt != null && txt.Contains("填寫說明")) { lastRow = rn - 1; break; }
-            }
-            int cap = lastRow - FirstRow + 1;
+            // 表格範圍：L.FirstRow 起，到「填寫說明」之前
+            int lastRow = FindLastDataRow(z, sd, L);
+            int cap = lastRow - L.FirstRow + 1;
+            // 空白列範本 = 母版表格的最後一列
+            var proto = RowValues(z, sd, lastRow);
             if (data.Lines.Count > cap)
             {
                 int add = data.Lines.Count - cap;
@@ -636,45 +701,64 @@ static class ChecklistWriter
                 lastRow += add; cap += add;
             }
 
-            SetStr(sd, "E3", data.Project);
-            SetDate(sd, "AN3", data.ApplyDate);
-            SetDate(sd, "AD4", data.InspectDate);
-            SetStr(sd, "E5", data.Tool);
-            SetStr(sd, "AN5", data.ToExt ?? "");
+            SetStr(sd, L.Project, data.Project);
+            if (L.Apply != null) SetDate(sd, L.Apply, data.ApplyDate);
+            if (L.Inspect != null) SetDate(sd, L.Inspect, data.InspectDate);
+            SetStr(sd, L.Tool, data.Tool);
+            if (L.ToExt != null) SetStr(sd, L.ToExt, data.ToExt ?? "");
+            foreach (var c in L.ClearHeader) SetStr(sd, c, "");
 
-            string jStyle = StyleOf(sd, "J" + FirstRow);
+            string an2Style = L.An2 != null ? StyleOf(sd, L.An2 + L.FirstRow) : null;
             for (int i = 0; i < cap; i++)
             {
-                int r = FirstRow + i;
-                if (i < data.Lines.Count)
+                int r = L.FirstRow + i;
+                // 先把整列恢復成空白列 (清掉範本裡的範例資料)
+                ResetRow(z, sd, r, proto);
+                if (i >= data.Lines.Count) continue;
+                var g = data.Lines[i];
+                SetStr(sd, L.Gas + r, g.Gas);
+                SetStr(sd, L.Take + r, string.IsNullOrWhiteSpace(g.TakeOff) ? "NA" : g.TakeOff);
+                if (L.An2 != null) SetStr(sd, L.An2 + r, data.An2Source, an2Style);
+                if (L.Heat != null)
                 {
-                    var g = data.Lines[i];
-                    SetStr(sd, "A" + r, g.Gas);
-                    SetStr(sd, "D" + r, string.IsNullOrWhiteSpace(g.TakeOff) ? "NA" : g.TakeOff);
-                    SetStr(sd, "J" + r, data.An2Source, jStyle);
-                    SetStr(sd, "T" + r, g.Heating == "Y" ? "Y" : "NA");
-                    if (g.Heating == "Y") { SetStr(sd, "V" + r, ""); SetStr(sd, "W" + r, ""); SetStr(sd, "X" + r, ""); }
-                    else { SetStr(sd, "V" + r, "NA"); SetStr(sd, "W" + r, "NA"); SetStr(sd, "X" + r, "NA"); }
-                    SetStr(sd, "Y" + r, g.Component);
-                    // 設備位置 Tool Location
-                    SetStr(sd, "AB" + r, "樓層 Floor：" + g.Floor + "    \n柱位 Column：" + (data.Column ?? "") + "\n機台碼：" + data.Tool);
+                    SetStr(sd, L.Heat + r, g.Heating == "Y" ? "Y" : "NA");
+                    foreach (var hc in L.HeatDetail) SetStr(sd, hc + r, g.Heating == "Y" ? "" : "NA");
                 }
-                else
-                {
-                    // 沒用到的列：設備位置恢復成空白格式
-                    SetStr(sd, "AB" + r, "樓層 Floor：    \n柱位 Column：\n機台碼：");
-                    foreach (var col in new[] { "A", "D", "J", "T", "V", "W", "X", "Y" })
-                    {
-                        var c = GetCell(sd, col + r, false);
-                        if (c != null && (c.Element(X("v")) != null || c.Element(X("is")) != null)) SetStr(sd, col + r, "");
-                    }
-                }
+                if (L.Comp != null) SetStr(sd, L.Comp + r, g.Component);
+                if (L.Material != null) SetStr(sd, L.Material + r, Layout.MaterialOf(g));
+                if (L.Floor != null) SetStr(sd, L.Floor + r, g.Floor);
+                if (L.Size != null) SetStr(sd, L.Size + r, g.Size);
+                if (Layout.IsGradeG(g.Gas)) foreach (var nc in L.GradeGNA) SetStr(sd, nc + r, "NA");
+                if (L.Loc != null) SetStr(sd, L.Loc + r, L.LocText(g.Floor, data.Column ?? "", data.Tool));
             }
             entry.Delete();
             var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
             using (var s = ne.Open())
             using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
                 xd.Save(w);
+
+            // Title 頁標題：「MTF FA - TI Special Gas Hook up Checklist / 二次配Special Gas 系統安裝作業點檢表」依氣體種類替換
+            if (!string.IsNullOrEmpty(data.GasTitle) && data.GasTitle != "Special Gas")
+            {
+                string tp = FindSheet(z, "title");
+                var te = tp == null ? null : z.GetEntry(tp);
+                if (te != null)
+                {
+                    XDocument tx; using (var st = te.Open()) tx = XDocument.Load(st, LoadOptions.PreserveWhitespace);
+                    var tsd = tx.Root.Element(X("sheetData")); bool changed = false;
+                    foreach (var c in tsd.Descendants(X("c")).ToList())
+                    {
+                        string txt = CellText(z, c);
+                        if (txt == null || !txt.Contains("Special Gas") || !txt.Contains("Checklist")) continue;
+                        SetStr(tsd, (string)c.Attribute("r"), txt.Replace("Special Gas", data.GasTitle)); changed = true;
+                    }
+                    if (changed)
+                    {
+                        te.Delete(); var tne = z.CreateEntry(tp, CompressionLevel.Optimal);
+                        using (var st = tne.Open()) using (var w = XmlWriter.Create(st, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) tx.Save(w);
+                    }
+                }
+            }
         }
     }
 
@@ -777,6 +861,50 @@ static class ChecklistWriter
         var stack = new List<string>();
         foreach (var part in p.Split('/')) { if (part == "..") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); } else if (part != "." && part != "") stack.Add(part); }
         return string.Join("/", stack);
+    }
+
+    static int FindLastDataRow(ZipArchive z, XElement sd, Layout L)
+    {
+        foreach (var r in sd.Elements(X("row")))
+        {
+            int rn = (int)r.Attribute("r"); if (rn <= L.FirstRow) continue;
+            foreach (var c in r.Elements(X("c")).Take(4))
+            {
+                string txt = CellText(z, c);
+                if (txt != null && txt.Contains("填寫說明")) return rn - 1;
+            }
+        }
+        return L.TemplateLastRow;
+    }
+    // 某一列每個有值的儲存格 (欄位參照 → 文字)
+    static Dictionary<string, string> RowValues(ZipArchive z, XElement sd, int row)
+    {
+        var res = new Dictionary<string, string>();
+        var r = sd.Elements(X("row")).FirstOrDefault(e => (int)e.Attribute("r") == row);
+        if (r == null) return res;
+        foreach (var c in r.Elements(X("c")))
+        {
+            string col = Regex.Match((string)c.Attribute("r"), "^[A-Z]+").Value;
+            string t = CellText(z, c);
+            if (!string.IsNullOrEmpty(t)) res[col] = t;
+        }
+        return res;
+    }
+    static void ResetRow(ZipArchive z, XElement sd, int row, Dictionary<string, string> proto)
+    {
+        var r = sd.Elements(X("row")).FirstOrDefault(e => (int)e.Attribute("r") == row);
+        if (r != null)
+            foreach (var c in r.Elements(X("c")).ToList())
+            {
+                string col = Regex.Match((string)c.Attribute("r"), "^[A-Z]+").Value;
+                bool hasVal = c.Element(X("v")) != null || c.Element(X("is")) != null;
+                if (hasVal && !proto.ContainsKey(col)) SetStr(sd, col + row, "");
+            }
+        foreach (var kv in proto)
+        {
+            var c = GetCell(sd, kv.Key + row, false);
+            if (c == null || CellText(z, c) != kv.Value) SetStr(sd, kv.Key + row, kv.Value);
+        }
     }
 
     static string FindSheet(ZipArchive z, string nameContains)
