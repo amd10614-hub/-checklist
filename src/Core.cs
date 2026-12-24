@@ -637,6 +637,12 @@ class Layout
                     lay.Fixed["Q"] = "Abatement-Main";
                     lay.Fixed["Z"] = "\n壓力:_____1_____kg/cm2\n\n流量:____50____LPM";
                 }
+                else
+                {
+                    // BA 同 NG 規則：Component = Abatement-Main；TMS壓力需求 (Z) = 0 kg/cm2
+                    lay.Fixed["Q"] = "Abatement-Main";
+                    lay.Fixed["Z"] = "____0____kg/cm2";
+                }
                 return lay;
             default:     // MTF FA - TI Special Gas Hook up Checklist
                 return new Layout
@@ -749,7 +755,7 @@ static class ChecklistWriter
                 if (L.Loc != null) SetStr(sd, L.Loc + r, L.LocText(g.Floor, data.Column ?? "", data.Tool));
                 foreach (var fx in L.Fixed) SetStr(sd, fx.Key + r, fx.Value);
             }
-            if (data.Kind == "NG") StepFill.Apply(z, sd, data, log);
+            if (data.Kind == "NG" || data.Kind == "BA") StepFill.Apply(z, sd, data, log);
             entry.Delete();
             var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
             using (var s = ne.Open())

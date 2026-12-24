@@ -66,7 +66,21 @@ static class StepFill
         Func<string, int> findStepRow = key => cells.Where(c => colOf((string)c.Attribute("r")) == "C" && text(c).Contains(key)).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
 
         int turnRow = findRow("Turn on executing"), hookRow = findRow("Hook up executing"), testRow = findStepRow("管路測試");
-        if (turnRow < 0 || hookRow < 0) { log("⚠ NG 步驟說明：找不到 Hook up / Turn on executing 列，略過自動填 Y/NA"); return; }
+        string K = data.Kind;
+        if (turnRow < 0) { log("⚠ " + K + " 步驟說明：找不到 Turn on executing 列，略過自動填 Y/NA"); return; }
+        if (hookRow < 0) hookRow = turnRow;   // BA 沒有 Hook up executing 段：Turn on 以前都算 Pre hook up
+        // 管路測試起連續的 品質/Quality/SWAGELOK 列 = 保壓相關，檢點日期不填
+        var testRows = new HashSet<int>();
+        if (testRow > 0)
+        {
+            var stepName = cells.Where(c => colOf((string)c.Attribute("r")) == "C").ToDictionary(c => rowOf((string)c.Attribute("r")), c => text(c));
+            testRows.Add(testRow);
+            for (int r = testRow + 1; r < turnRow; r++)
+            {
+                string n; if (!stepName.TryGetValue(r, out n) || n.Trim() == "") continue;
+                if (n.Contains("品質") || n.Contains("Quality") || n.ToUpperInvariant().Contains("SWAGELOK")) testRows.Add(r); else break;
+            }
+        }
         var sky = cells.Where(c => colOf((string)c.Attribute("r")) == "C" && text(c).Contains("高空作業車")).Select(c => rowOf((string)c.Attribute("r"))).ToArray();
 
         int nY = 0, nNA = 0;
@@ -105,7 +119,7 @@ static class StepFill
             {
                 int row = rowOf((string)c.Attribute("r"));
                 if (row <= hdrRow || row >= turnRow || row == hookRow || text(c).Trim() == "") continue;
-                DateTime? d = row < hookRow ? data.ApplyDate : (testRow > 0 && row >= testRow ? null : data.InspectDate);
+                DateTime? d = testRows.Contains(row) ? null : row < hookRow ? data.ApplyDate : data.InspectDate;
                 if (d == null) continue;
                 var dc = GetCell(sd, dcol + row);
                 string st = (string)dc.Attribute("s") ?? "0", ns;
@@ -122,8 +136,8 @@ static class StepFill
         stE.Delete();
         var ne = z.CreateEntry("xl/styles.xml", CompressionLevel.Optimal);
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
-        log("NG 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (管路測試起的保壓日期不填)");
-        if (data.TurnOnDate == null) log("NG 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
+        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (管路測試起的保壓日期不填)");
+        if (data.TurnOnDate == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
     }
 
     static XElement GetCell(XElement sd, string refName)
