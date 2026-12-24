@@ -42,6 +42,15 @@ class DrawingInfo
 
 static class DrawingParser
 {
+    // 目的地編號 (例 MF01-EXH-01：TPOC-Port-序號) 的 Port 段是 EXH，且 TPOC 是 MF / Mainframe
+    public static bool IsMainframeExhaust(string destId, string component)
+    {
+        var parts = (destId ?? "").ToUpperInvariant().Split('-');
+        bool exh = parts.Length >= 2 && parts.Skip(1).Any(x => x.StartsWith("EXH"));
+        bool mf = (parts.Length > 0 && Regex.IsMatch(parts[0], @"^(MF|MAINFRAME)\d*$"))
+               || Regex.IsMatch(component ?? "", @"^\s*(MF\d*|Main\s*frame)\b", RegexOptions.IgnoreCase);
+        return exh && mf;
+    }
     static readonly Regex rxDest = new Regex(@"^\s*\d+(?:[./]\d+)*\s*(?:""|”|″|A|'')?\s+([A-Za-z0-9]+-[A-Za-z0-9]+-\d+[A-Za-z]?)\b");
     static readonly Regex rxSrc = new Regex(@"^(.+?)\s+(\d+(?:/\d+)?\s*(?:""|”|″|'')|\d+A)\s*$");
     static readonly Regex rxTake = new Regex(@"^[A-Za-z0-9][A-Za-z0-9_\-\.]{4,}$");
@@ -217,6 +226,8 @@ static class DrawingParser
                 }
                 else info.Notes.Add("找不到 " + id + " 的氣源 (請手動填氣體名稱)");
                 gl.InLocalSupply = localHdr != null && d.Y > localHdr.Value;
+                // Port 是 EXH、TPOC 是 MF / Mainframe → 一定是 VENT
+                if (IsMainframeExhaust(id, gl.Component)) gl.Gas = "VENT";
                 info.Lines.Add(gl);
             }
         }
@@ -320,6 +331,7 @@ static class TumsExcel
                     var g = new GasLine { Gas = gas, TakeOff = First(Cell(r.Value, 0)), Component = Cell(r.Value, 2), Dest = Cell(r.Value, 19), Floor = DrawingParser.NormFloor(Cell(r.Value, 4)), Flow = Unit(Cell(r.Value, 9), Cell(r.Value, 11)), Pressure = Unit(Cell(r.Value, 6), Cell(r.Value, 8)) };
                     g.SpecHasHeat = Cell(r.Value, 17).ToUpperInvariant() == "Y";
                     if (g.SpecHasHeat) g.Spec = "Heater Request = Y";
+                    if (DrawingParser.IsMainframeExhaust(g.Dest, g.Component)) g.Gas = "VENT";
                     info.Lines.Add(g);
                 }
             if (x.SheetNames.Contains("LS"))
@@ -328,7 +340,7 @@ static class TumsExcel
                     if (r.Key < 3) continue;
                     string sys = Cell(r.Value, 0), rem = Cell(r.Value, 13);
                     if (sys == "" || !(sys.Contains("Special") || sys.Contains("Exhaust"))) continue;
-                    string gas = Regex.IsMatch(rem, @"exhaust|vent", RegexOptions.IgnoreCase) || sys.Contains("Exhaust") ? "VENT" : Regex.Match(rem, @"^[^\s(（\n]+").Value;
+                    string gas = Regex.IsMatch(rem, @"exhaust|vent", RegexOptions.IgnoreCase) || sys.Contains("Exhaust") || DrawingParser.IsMainframeExhaust(Cell(r.Value, 12), Cell(r.Value, 7)) ? "VENT" : Regex.Match(rem, @"^[^\s(（\n]+").Value;
                     info.Lines.Add(new GasLine { Gas = gas, TakeOff = "NA", Component = Cell(r.Value, 7), Dest = Cell(r.Value, 12), Floor = DrawingParser.NormFloor(Cell(r.Value, 9)) });
                 }
         }
