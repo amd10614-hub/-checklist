@@ -1,5 +1,4 @@
-4.2
+4.3
 Checklist填表工具.exe
-BG 改用 Bulk Gas 表單、Bult 全改 Bulk
-BG 圖裡有 NG 時，另外輸出 NG (Natural Gas) Checklist，共 2 份
-內建 SG / BG / NG 三份母版
+母版依 PRE HOOK UP 日期選版本 (BG/NG/BA：7/23 起 V2；SG：10/21 起 V3)
+BG 圖裡有 BA 時，另外輸出 BA (Breathe Air) Checklist

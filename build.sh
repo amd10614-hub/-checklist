@@ -2,6 +2,8 @@
 # 以 Mono mcs 編譯為 Windows .NET Framework 4.x 的單一 exe
 # 一定要對 .NET Framework 4.8 的參考組件編譯，否則會用到 Windows 上不存在的 API
 set -e
+# 母版打包 (templates/*.xlsx → templates/templates.pack)
+python3 tools/pack_templates.py
 # 防呆：程式版本號必須與 version.txt 第一行一致，否則自動更新會一直重複
 V_SRC=$(grep -oP 'public const string Version = "\K[0-9.]+' src/App.cs)
 V_TXT=$(head -1 version.txt | tr -d '\r ')
@@ -12,7 +14,7 @@ mkdir -p release
 mcs -nologo -target:winexe -platform:anycpu -optimize+ -win32icon:src/app.ico -codepage:utf8 -nostdlib \
  -r:$A/mscorlib.dll -r:$A/System.dll -r:$A/System.Core.dll -r:$A/System.Windows.Forms.dll -r:$A/System.Drawing.dll \
  -r:$A/System.IO.Compression.dll -r:$A/System.IO.Compression.FileSystem.dll -r:$A/System.Xml.dll -r:$A/System.Xml.Linq.dll \
- -resource:templates/Checklist_master.xlsx,Checklist_master.xlsx -resource:templates/Checklist_master_BG.xlsx,Checklist_master_BG.xlsx -resource:templates/Checklist_master_NG.xlsx,Checklist_master_NG.xlsx \
+ -resource:templates/templates.pack,templates.pack \
  -out:release/ChecklistFiller.exe src/*.cs
 mv release/ChecklistFiller.exe "release/Checklist填表工具.exe"
 echo "OK -> release/Checklist填表工具.exe"

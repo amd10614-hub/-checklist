@@ -611,14 +611,15 @@ class Layout
                 return new Layout
                 {
                     Kind = "BG", FirstRow = 14, TemplateLastRow = 25,
-                    Project = "E3", Apply = "AM3", Inspect = "AC4", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4" },
+                    Project = "E3", Apply = "AM3", Inspect = "AC4", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4", "U8", "U9" },
                     Gas = "A", Material = "D", Take = "J", An2 = "M", Loc = "U", GradeGNA = new[] { "O", "S" },
                     LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
                 };
             case "NG":   // MTF FA - TI Natural Gas Hook up Checklist
+            case "BA":   // MTF FA - TI Breathe Air Hook up Checklist (版面與 NG 相同)
                 return new Layout
                 {
-                    Kind = "NG", FirstRow = 12, TemplateLastRow = 16,
+                    Kind = kind, FirstRow = 12, TemplateLastRow = 16,
                     Project = "F3", Apply = "AL3", Inspect = null, Tool = "F4", ToExt = null,
                     Gas = "B", Take = "E", Loc = "I", Material = "K", Comp = "Q", Floor = "U", Size = "W",
                     LocText = (f, col, tool) => "樓層: " + f + "\n柱位: " + col + "\n機台碼: " + tool
@@ -639,6 +640,7 @@ class Layout
         title = title ?? "";
         if (title.Contains("Bulk Gas")) return "BG";
         if (title.Contains("Natural Gas")) return "NG";
+        if (title.Contains("Breathe Air")) return "BA";
         return "SG";
     }
     // G 級氣體：PARTICLE / HE 測試填 NA
@@ -648,7 +650,7 @@ class Layout
     {
         if (!string.IsNullOrEmpty(g.Material)) return g.Material;
         var n = MethodTable.Norm(g.Gas);
-        if (n == "CDA" || n == "NG") return "AP";
+        if (n == "CDA" || n == "NG" || n == "BA" || n == "BREATHEAIR") return "AP";
         if (n == "PCDA" || n == "GN2" || n == "GO2") return "BA";
         if (n == "XCDA" || Regex.IsMatch(n, @"^[AP](N2|O2|HE|AR)$")) return "EP";
         return "";
@@ -702,6 +704,7 @@ static class ChecklistWriter
             }
 
             SetStr(sd, L.Project, data.Project);
+            LoadDateStyles(z);
             if (L.Apply != null) SetDate(sd, L.Apply, data.ApplyDate);
             if (L.Inspect != null) SetDate(sd, L.Inspect, data.InspectDate);
             SetStr(sd, L.Tool, data.Tool);
@@ -976,10 +979,34 @@ static class ChecklistWriter
         if (val != val.Trim() || val.Contains("\n")) tEl.Add(new XAttribute(XNamespace.Xml + "space", "preserve"));
         c.Add(new XElement(X("is"), tEl));
     }
+    // 儲存格格式是日期 → 寫日期數值；不是 (例 SG V3、BA 母版) → 寫文字 yyyy/MM/dd，避免顯示成 46235
+    static HashSet<int> dateStyles;
+    static void LoadDateStyles(ZipArchive z)
+    {
+        dateStyles = new HashSet<int>();
+        var e = z.GetEntry("xl/styles.xml"); if (e == null) return;
+        XDocument x; using (var st = e.Open()) x = XDocument.Load(st);
+        var custom = new Dictionary<int, string>();
+        var nf = x.Root.Element(X("numFmts"));
+        if (nf != null) foreach (var f in nf.Elements(X("numFmt"))) custom[(int)f.Attribute("numFmtId")] = (string)f.Attribute("formatCode") ?? "";
+        var xfs = x.Root.Element(X("cellXfs")); if (xfs == null) return;
+        int i = 0;
+        foreach (var xf in xfs.Elements(X("xf")))
+        {
+            int id = (int?)xf.Attribute("numFmtId") ?? 0; string code;
+            bool isDate = (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58)
+                || (custom.TryGetValue(id, out code) && Regex.IsMatch(Regex.Replace(code, "\"[^\"]*\"|\\[[^\\]]*\\]", ""), "[yYdD]"));
+            if (isDate) dateStyles.Add(i);
+            i++;
+        }
+    }
     static void SetDate(XElement sd, string refName, DateTime? d)
     {
-        var c = GetCell(sd, refName, true); Clear(c);
-        if (d == null) return;
+        var c = GetCell(sd, refName, true);
+        int st; bool isDate = int.TryParse((string)c.Attribute("s"), out st) && dateStyles != null && dateStyles.Contains(st);
+        if (d == null) { Clear(c); return; }
+        if (!isDate) { SetStr(sd, refName, d.Value.ToString("yyyy/MM/dd")); return; }
+        Clear(c);
         c.Add(new XElement(X("v"), d.Value.ToOADate().ToString(CultureInfo.InvariantCulture)));
     }
 }

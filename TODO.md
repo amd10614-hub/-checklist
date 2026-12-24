@@ -5,3 +5,9 @@
 - **目前做法（v1.5）**：`機台碼-SG/BG-Checklist.xlsx` 存在**單線圖所在的資料夾**；沒有單線圖時存在 Checklist 範本旁。同名檔案直接覆蓋（檔案開著時會提醒先關閉）。
   - 程式位置：`src/App.cs` → `MainForm.DoWrite()`（`string dir = ...` 那一行）
 - **待確認**：輸出檔要固定存在哪裡（單線圖旁／Checklist 範本旁／指定資料夾／每次讓使用者選）。
+
+## SG V2 母版（2026/12/24 記錄）
+
+- **狀況**：SG 10/21 前要用 V2，但手上只有 SG V1 的檔案，`templates/SG_V2.xlsx` 目前放的是 V1 內容。
+- **待補**：拿到 SG V2 母版後，覆蓋 `templates/SG_V2.xlsx` 重新編譯即可。
+- BA 也只有 V2，7/23 前的 BA 目前也用 V2。

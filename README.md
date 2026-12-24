@@ -7,11 +7,14 @@
 ## 使用方式
 
 1. 拖入 **單線圖 PDF**（SG 或 BG），或 **繪圖用 Excel**（含 Component / BG / SG / LS / 圖框 分頁；類型切換 SG/BG 會自動改讀對應分頁）
-2. **Checklist 範本**：已內建三份母版，依類型自動選用——SG：`templates/Checklist_master.xlsx`（Special Gas）、BG：`Checklist_master_BG.xlsx`（Bulk Gas）、NG：`Checklist_master_NG.xlsx`（Natural Gas），不用拖入；卡片顯示黃色＋「預設」。拖入其他 Checklist 可改用自訂範本，在卡片上按右鍵可「恢復內建母版」或「另存母版到…」
+2. **Checklist 範本**：已內建各版本母版（`templates/*.xlsx`，打包成 `templates.pack`），依類型與 **PRE HOOK UP 日期（＝申請日期）** 自動選版本：
+   - BG / NG / BA：6/8 起 V1、7/23 起 V2
+   - SG：10/21 起 V3，之前 V2
+   - 沒有日期時用最新版
 3. **工程管控表**：自動讀取（卡片黃色＋「預設」）；拖入其他檔案則改用該檔（卡片綠色）。預設位置
    `S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光管控表` 內最新的「后里美光-工程管控表-*.xlsx」
 4. 填入「設備負責人/分機」，確認畫面上的欄位與表格（皆可修改）
-5. 按 **輸出檔案**（BG 圖裡有 NG 時，NG 另外輸出一份 `機台碼-NG-Checklist.xlsx`，共 2 份） → 在單線圖同一資料夾產生 `機台碼-SG-Checklist.xlsx` / `機台碼-BG-Checklist.xlsx`（已存在會覆蓋）
+5. 按 **輸出檔案**（BG 圖裡有 NG / BA 時，各自另外輸出 `機台碼-NG-Checklist.xlsx`（Natural Gas）、`機台碼-BA-Checklist.xlsx`（Breathe Air）） → 在單線圖同一資料夾產生 `機台碼-SG-Checklist.xlsx` / `機台碼-BG-Checklist.xlsx`（已存在會覆蓋）
 
 也可以把檔案直接拖到 exe 圖示上開啟。
 
@@ -36,7 +39,7 @@
 
 ## 三種表單的欄位位置
 
-| 欄位 | SG (Special Gas) | BG (Bulk Gas) | NG (Natural Gas) |
+| 欄位 | SG (Special Gas) | BG (Bulk Gas) | NG (Natural Gas) / BA (Breathe Air) |
 |---|---|---|---|
 | 工程名稱 / 申請日期 / 會勘日期 | E3 / AN3 / AD4 | E3 / AM3 / AC4 | F3 / AL3 / (無) |
 | 機台碼 / 設備負責人 | E5 / AN5 | E5 / AM5 | F4 / (無) |
@@ -84,4 +87,4 @@
 - `src/Pdf.cs`：內建的 PDF 文字座標擷取（不需外部套件）
 - `src/GasTable.cs`：內建 SG_氣體工法 對照表
 - `src/Updater.cs`：自動更新
-- `src/Master.cs`：內建 Checklist 母版（編譯時嵌入 `templates/Checklist_master.xlsx`）
+- `src/Master.cs`：內建 Checklist 母版與版本選擇（`tools/pack_templates.py` 把 `templates/*.xlsx` 打包成 `templates.pack`，相同圖片只存一份）

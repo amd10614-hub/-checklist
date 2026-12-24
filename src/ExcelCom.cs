@@ -12,7 +12,7 @@ static class ExcelCom
     static void Set(object o, string name, params object[] args) { o.GetType().InvokeMember(name, BindingFlags.SetProperty, null, o, args); }
     static object Call(object o, string name, params object[] args) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args); }
 
-    public class Target { public object App, Sheet; public string Book, SheetName, Kind; public Layout Layout; public int First, Last, DataFirst, DataLast; }
+    public class Target { public object App, Sheet; public string Book, SheetName, Kind, Version; public Layout Layout; public int First, Last, DataFirst, DataLast, TemplateLast; }
 
     // 抓目前 Excel 的選取範圍
     public static Target GetSelection()
@@ -32,6 +32,8 @@ static class ExcelCom
         // 依 Title 頁判斷是 SG / BG / NG 表單
         string title = null;
         try { title = Convert.ToString(Get(Get(Get(book, "Worksheets", "Title"), "Range", "A4"), "Value2")); } catch { }
+        string ver = "";
+        try { ver = "V" + Convert.ToString(Get(Get(Get(book, "Worksheets", "Title"), "Range", "B9"), "Value2")).Trim(); } catch { }
         string kind = Layout.KindOfTitle(title); var L = Layout.For(kind);
         // 資料列範圍：表格第一列到「填寫說明」前一列
         int last = L.TemplateLastRow;
@@ -41,7 +43,7 @@ static class ExcelCom
             for (int c = 0; c < 4 && !hit; c++) { string v = Convert.ToString(Get(Get(sheet, "Range", Col(c) + r), "Value2")); if (v != null && v.Contains("填寫說明")) hit = true; }
             if (hit) { last = r - 1; break; }
         }
-        var t = new Target { App = app, Sheet = sheet, SheetName = sname, Book = Convert.ToString(Get(book, "Name")), Kind = kind, Layout = L, DataFirst = L.FirstRow, DataLast = last };
+        var t = new Target { App = app, Sheet = sheet, SheetName = sname, Book = Convert.ToString(Get(book, "Name")), Kind = kind, Version = ver, Layout = L, DataFirst = L.FirstRow, DataLast = last };
         t.First = Math.Max(row, t.DataFirst); t.Last = Math.Min(row + cnt - 1, t.DataLast);
         if (t.First > t.Last) throw new Exception("選取的是第 " + row + (cnt > 1 ? "～" + (row + cnt - 1) : "") + " 列，不在氣體資料列內 (第 " + t.DataFirst + "～" + t.DataLast + " 列)。");
         return t;
@@ -65,7 +67,7 @@ static class ExcelCom
             }
             else Call(Get(Get(t.Sheet, "Range", t.First + ":" + t.Last), "EntireRow"), "Delete", -4162);   // xlShiftUp
             int last = Math.Max(t.DataFirst, t.DataLast - k);
-            int add = t.Layout.TemplateLastRow - last;
+            int add = (t.TemplateLast > 0 ? t.TemplateLast : t.Layout.TemplateLastRow) - last;
             if (add > 0)
             {
                 Call(Get(Get(t.Sheet, "Range", last + ":" + last), "EntireRow"), "Copy");
@@ -110,7 +112,7 @@ static class ExcelCom
     public static string Col(int i) { string s = ""; i++; while (i > 0) { int m = (i - 1) % 26; s = (char)('A' + m) + s; i = (i - 1) / 26; } return s; }
 
     // 從 Checklist 範本讀出空白資料列 (表格最後一列) 的內容
-    public static Dictionary<int, string> BlankRow(string template, Layout L, out int lastCol)
+    public static Dictionary<int, string> BlankRow(string template, Layout L, out int lastCol, out int templateLast)
     {
         var x = new XlsxReader(template);
         string sheet = x.SheetNames.First(n => n.IndexOf("supervisor", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -122,6 +124,7 @@ static class ExcelCom
             if (r.Value.Where(kv => kv.Key < 4).Any(kv => kv.Value.Contains("填寫說明"))) { instr = r.Key; break; }
         }
         int tpl = instr > 0 ? instr - 1 : L.TemplateLastRow;   // 母版表格最後一列 = 空白列
+        templateLast = tpl;
         Dictionary<int, string> res; if (!rows.TryGetValue(tpl, out res)) res = new Dictionary<int, string>();
         lastCol = 44;
         foreach (var k in rows.Values.SelectMany(v => v.Keys)) lastCol = Math.Min(70, Math.Max(lastCol, k));

@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.3.0.0")]
 
 static class Program
 {
-    public const string Version = "4.2";
+    public const string Version = "4.3";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -47,11 +47,13 @@ static class Program
 // 共用流程 (GUI 與 CLI 同一套規則)
 static class Engine
 {
-    public static string GasTitle(string kind) { return kind == "BG" ? "Bulk Gas" : kind == "NG" ? "Natural Gas" : "Special Gas"; }
+    public static string GasTitle(string kind) { return kind == "BG" ? "Bulk Gas" : kind == "NG" ? "Natural Gas" : kind == "BA" ? "Breathe Air" : "Special Gas"; }
     public static string ProjectName(string tool, string kind) { return tool + "_" + GasTitle(kind) + "_Hookup"; }
     // NG (Natural Gas) 要從 BG 拉出來另外一份 Checklist
     public static bool IsNG(string gas) { var n = MethodTable.Norm(gas); return n == "NG" || n == "NATURALGAS"; }
-    public static string An2(string kind) { return kind == "BG" || kind == "NG" ? "2HR" : "24HR"; }
+    // BA (Breathe Air) 也要從 BG 拉出來另外一份 Checklist
+    public static bool IsBA(string gas) { var n = MethodTable.Norm(gas); return n == "BA" || n == "BREATHEAIR"; }
+    public static string An2(string kind) { return kind == "SG" ? "24HR" : "2HR"; }
     public static string Heat(GasLine g) { return MethodTable.IsHeat(MethodTable.Lookup(g.Gas)) || g.SpecHasHeat ? "Y" : "NA"; }
 
     // 同一個 port (Take-off No.) 有多條管線時只保留第一條；NA 不合併
@@ -374,8 +376,9 @@ class MainForm : Form
         ckMenu.Items.Add("恢復內建母版 (目前類型)", null, (s, e) => UseMaster(true));
         ckMenu.Items.Add("另存母版到…", null, (s, e) =>
         {
-            string m = Master.Extract(Kind); if (m == null) return;
-            using (var d = new SaveFileDialog { FileName = Master.DisplayName(Kind), Filter = "Excel|*.xlsx" })
+            string key = Master.KeyFor(Kind, PreHookUp());
+            string m = Master.Extract(key); if (m == null) return;
+            using (var d = new SaveFileDialog { FileName = Master.DisplayName(key), Filter = "Excel|*.xlsx" })
                 if (d.ShowDialog(this) == DialogResult.OK) { File.Copy(m, d.FileName, true); File.SetAttributes(d.FileName, FileAttributes.Normal); Log("母版已另存：" + d.FileName); }
         });
         cardCk.ContextMenuStrip = ckMenu;
@@ -405,6 +408,7 @@ class MainForm : Form
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
         cbKind.Changed += (s, e) => OnKindChanged();
+        tbApply.Box.TextChanged += (s, e) => RefreshCkCard();   // PRE HOOK UP 日期決定母版版本
         tbTool.Box.TextChanged += (s, e) => { if (!busy) tbProject.Text = Engine.ProjectName(tbTool.Text.Trim(), Kind); };
         // 手動輸入機台碼後，直接到管控表抓日期
         string toolAtEnter = "";
@@ -577,20 +581,26 @@ class MainForm : Form
 
     // 每種表單 (SG / BG / NG) 各自的自訂範本；沒有就用內建母版
     readonly Dictionary<string, string> customTpl = new Dictionary<string, string>();
-    string TemplateFor(string kind)
+    // PRE HOOK UP 日期 = 申請日期欄
+    DateTime? PreHookUp() { bool bad; return ParseDate(tbApply.Text, out bad); }
+    string TemplateFor(string kind) { return TemplateFor(kind, PreHookUp()); }
+    string TemplateFor(string kind, DateTime? pre)
     {
         string c; if (customTpl.TryGetValue(kind, out c) && !string.IsNullOrEmpty(c) && File.Exists(c)) return c;
-        return Master.Extract(kind);
+        return Master.Extract(Master.KeyFor(kind, pre));
     }
-    static string KindName(string k) { return k == "BG" ? "Bulk Gas" : k == "NG" ? "Natural Gas" : "Special Gas"; }
+    static string KindName(string k) { return k == "BG" ? "Bulk Gas" : k == "NG" ? "Natural Gas" : k == "BA" ? "Breathe Air" : "Special Gas"; }
     void RefreshCkCard()
     {
         try
         {
             string k = Kind, c; bool custom = customTpl.TryGetValue(k, out c) && !string.IsNullOrEmpty(c) && File.Exists(c);
+            var pre = PreHookUp();
             cardCk.Title = "Checklist 範本 (" + k + ")";
-            cardCk.FilePath = TemplateFor(k); cardCk.IsDefault = !string.IsNullOrEmpty(cardCk.FilePath);
-            cardCk.DefaultNote = custom ? "自訂範本，拖入可更換 (右鍵可恢復母版)" : "內建 " + KindName(k) + " 母版，拖入可更換";
+            cardCk.FilePath = TemplateFor(k, pre); cardCk.IsDefault = !string.IsNullOrEmpty(cardCk.FilePath);
+            cardCk.DisplayName = custom ? null : "內建 " + KindName(k) + " 母版 " + Master.VersionOf(Master.KeyFor(k, pre));
+            cardCk.DefaultNote = custom ? "自訂範本，拖入可更換 (右鍵可恢復母版)"
+                : (pre == null ? "依 PRE HOOK UP 日期選版本 (目前無日期→最新版)" : "依 PRE HOOK UP " + pre.Value.ToString("yyyy/MM/dd") + " 選版本");
             cardCk.Invalidate();
         }
         catch (Exception ex) { Log("✖ 母版載入失敗：" + ex.Message); }
@@ -615,10 +625,10 @@ class MainForm : Form
             foreach (var k in Master.Kinds)
             {
                 string custom, sig;
-                vals.TryGetValue("checklist_" + k, out custom); vals.TryGetValue("master_" + k, out sig);
+                vals.TryGetValue("checklist_" + k, out custom); vals.TryGetValue("master_pack", out sig);
                 if (string.IsNullOrEmpty(custom) || !File.Exists(custom) || Master.IsMaster(custom)) continue;
                 // 程式內建的母版換新了 → 自訂範本作廢，改用新母版
-                if (Master.Available(k) && sig != Master.Signature(k))
+                if (Master.Available(k) && sig != Master.Signature())
                     Log("⚠ 內建 " + k + " 母版已更新，改用新母版 (原本的自訂範本：" + Path.GetFileName(custom) + "；要用它請再拖入一次)");
                 else { customTpl[k] = custom; Log(k + " Checklist 使用自訂範本：" + Path.GetFileName(custom) + "　※ 右鍵卡片可恢復母版"); }
             }
@@ -645,8 +655,8 @@ class MainForm : Form
             {
                 string c; customTpl.TryGetValue(k, out c);
                 lines.Add("checklist_" + k + "=" + (c ?? ""));
-                lines.Add("master_" + k + "=" + (Master.Available(k) ? Master.Signature(k) : ""));
             }
+            lines.Add("master_pack=" + Master.Signature());
             File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
         catch { }
@@ -870,14 +880,15 @@ class MainForm : Form
         try
         {
             var t = ExcelCom.GetSelection();
-            string tpl = TemplateFor(t.Kind);
+            string key = Master.Keys().Contains(t.Kind + "_" + t.Version) ? t.Kind + "_" + t.Version : Master.KeyFor(t.Kind, null);
+            string c0; string tpl = customTpl.TryGetValue(t.Kind, out c0) && File.Exists(c0) ? c0 : Master.Extract(key);
             if (string.IsNullOrEmpty(tpl) || !File.Exists(tpl)) { MessageBox.Show(this, "找不到 " + t.Kind + " Checklist 範本，無法取得原本的空白內容", Text); return; }
             string rows = t.First == t.Last ? "第 " + t.First + " 列" : "第 " + t.First + "～" + t.Last + " 列";
             string q = delete
-                ? "要刪除 Excel「" + t.Book + "」的 " + rows + " 嗎？\n(整列刪除，下面的列往上移；表格少於第 " + t.Layout.TemplateLastRow + " 列時會在下面補回空白列)"
+                ? "要刪除 Excel「" + t.Book + "」的 " + rows + " 嗎？\n(整列刪除，下面的列往上移；表格少於母版列數時會在下面補回空白列)"
                 : "要清除 Excel「" + t.Book + "」" + rows + " 的資料嗎？\n(恢復成母版的空白內容，不刪列、不移動)";
             if (MessageBox.Show(this, q + "\n\n※ 此動作無法用 Ctrl+Z 復原；做錯的話，關閉 Excel 時選「不儲存」即可", name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            int lastCol; var blank = ExcelCom.BlankRow(tpl, t.Layout, out lastCol);
+            int lastCol, tplLast; var blank = ExcelCom.BlankRow(tpl, t.Layout, out lastCol, out tplLast); t.TemplateLast = tplLast;
             Cursor = Cursors.WaitCursor;
             if (delete)
             {
@@ -933,23 +944,25 @@ class MainForm : Form
             : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string tool = Regex.Replace(data.Tool, @"[^\p{L}\p{N}._\-]", "_"); if (tool == "") tool = "未命名";
 
-        // BG 圖裡的 NG 另外輸出一份 NG Checklist
+        // BG 圖裡的 NG、BA 各自另外輸出一份 Checklist (Natural Gas / Breathe Air)
         var jobs = new List<KeyValuePair<string, ChecklistData>>();
         var ng = Kind == "BG" ? data.Lines.Where(l => Engine.IsNG(l.Gas)).ToList() : new List<GasLine>();
-        var main = data.Lines.Except(ng).ToList();
+        var ba = Kind == "BG" ? data.Lines.Where(l => Engine.IsBA(l.Gas)).ToList() : new List<GasLine>();
+        var main = data.Lines.Except(ng).Except(ba).ToList();
         if (main.Count > 0) { data.Lines = main; data.Kind = Kind; data.GasTitle = Engine.GasTitle(Kind); jobs.Add(new KeyValuePair<string, ChecklistData>(Kind, data)); }
-        if (ng.Count > 0)
+        foreach (var sub in new[] { new { K = "NG", L = ng }, new { K = "BA", L = ba } })
         {
-            var nd = new ChecklistData
+            if (sub.L.Count == 0) continue;
+            jobs.Add(new KeyValuePair<string, ChecklistData>(sub.K, new ChecklistData
             {
-                Project = Engine.ProjectName(data.Tool, "NG"), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
-                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, GasTitle = Engine.GasTitle("NG"), Lines = ng, Kind = "NG"
-            };
-            jobs.Add(new KeyValuePair<string, ChecklistData>("NG", nd));
-            Log("BG 圖中有 NG " + ng.Count + " 條 → 另外輸出 NG (Natural Gas) Checklist");
+                Project = Engine.ProjectName(data.Tool, sub.K), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
+                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
+            }));
+            Log("BG 圖中有 " + sub.K + " " + sub.L.Count + " 條 → 另外輸出 " + sub.K + " (" + KindName(sub.K) + ") Checklist");
         }
         var outs = jobs.Select(j => Path.Combine(dir, tool + "-" + j.Key + "-Checklist.xlsx")).ToList();
-        var tpls = jobs.Select(j => TemplateFor(j.Key)).ToList();
+        var tpls = jobs.Select(j => TemplateFor(j.Key, data.ApplyDate)).ToList();
+        foreach (var j in jobs) if (!customTpl.ContainsKey(j.Key)) Log(j.Key + " 使用母版 " + Master.VersionOf(Master.KeyFor(j.Key, data.ApplyDate)) + (data.ApplyDate == null ? " (沒有 PRE HOOK UP 日期，用最新版)" : " (PRE HOOK UP " + data.ApplyDate.Value.ToString("yyyy/MM/dd") + ")"));
         for (int i = 0; i < jobs.Count; i++)
             if (string.IsNullOrEmpty(tpls[i]) || !File.Exists(tpls[i])) { MessageBox.Show(this, "找不到 " + jobs[i].Key + " Checklist 範本", Text); return; }
         foreach (var outp in outs)
