@@ -513,6 +513,15 @@ class ControlResult
 static class ControlTable
 {
     public const string DefaultDir = @"S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光管控表";
+    // 廠區 → 預設管控表資料夾 (TODO：銅鑼的位置待提供)
+    public static readonly string[] Sites = { "后里", "銅鑼" };
+    public static readonly Dictionary<string, string> SiteDirs = new Dictionary<string, string>
+    {
+        { "后里", DefaultDir },
+        { "銅鑼", "" },
+    };
+    public static string Site = "后里";
+    public static string Dir { get { string d; return SiteDirs.TryGetValue(Site, out d) ? d : ""; } }
     static string N(string s) { return Regex.Replace((s ?? "").ToUpperInvariant(), @"\s+", ""); }
 
     public static string FindLatest(string dir)

@@ -17,5 +17,12 @@
 - 機台有加熱帶：需改成「參考附件」的填法 → 等附件
 
 ## 使用者回饋
-- 工具右上角「問題回饋」會開 GitHub Issue (標題 [回饋])：https://github.com/amd10614-hub/-checklist/issues
+- 工具右上角「問題回饋」寫進 S 槽共用回饋檔 (位置待提供，見下方)
 - 定期把 Issues 整理進這份 TODO
+
+## 待提供位置
+- [ ] 銅鑼 工程管控表資料夾位置 → 填進 src/Core.cs `ControlTable.SiteDirs["銅鑼"]`
+- [ ] 問題回饋 S 槽共用檔位置 → 填進 src/App.cs `FeedbackFile` (同一個檔案一直往下寫，編號 1. 2. 3. …)
+
+## 單線圖辨識
+- [ ] 開 TEE 的單線圖辨識有問題 → 需要範例 PDF 來查

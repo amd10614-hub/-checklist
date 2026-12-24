@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("5.9.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.0.0.0")]
 
 static class Program
 {
-    public const string Version = "5.9";
+    public const string Version = "6.0";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -235,6 +235,7 @@ class DropCard : Control
 {
     public string Title, Hint, FilePath, Badge; public Color Accent = Ui.Accent;
     public bool IsDefault; public string DefaultNote = "";   // 預設檔 → 黃色
+    public int TopRightInset;   // 右上角放了其他控制項 (例：廠區切換) 時，預設標籤往左讓位
     static readonly Color Warn = Ui.Yellow2;
     bool hover, dragOver;
     public event Action<string> FileChosen;
@@ -288,11 +289,11 @@ class DropCard : Control
         if (def)
         {
             var tsz = TextRenderer.MeasureText("預設", BadgeFont); tagW = tsz.Width + Ui.S(14);
-            var tag = new Rectangle(Width - pad - tagW, pad + (dia - tsz.Height - Ui.S(4)) / 2, tagW, tsz.Height + Ui.S(4));
+            var tag = new Rectangle(Width - pad - tagW - TopRightInset, pad + (dia - tsz.Height - Ui.S(4)) / 2, tagW, tsz.Height + Ui.S(4));
             using (var tp = Ui.Round(tag, tag.Height / 2f / Ui.F)) using (var b = new SolidBrush(Warn)) g.FillPath(b, tp);
             TextRenderer.DrawText(g, "預設", BadgeFont, tag, Color.White, Warn, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
-        var tRect = new Rectangle(circle.Right + Ui.S(10), pad, Width - circle.Right - Ui.S(10) - pad - (tagW > 0 ? tagW + Ui.S(6) : 0), dia);
+        var tRect = new Rectangle(circle.Right + Ui.S(10), pad, Width - circle.Right - Ui.S(10) - pad - TopRightInset - (tagW > 0 ? tagW + Ui.S(6) : 0), dia);
         TextRenderer.DrawText(g, Title, TitleFont, tRect, Ui.Ink, fill, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         string l1, l2;
         if (def) { l1 = Path.GetFileName(FilePath); l2 = DefaultNote != "" ? DefaultNote : Path.GetDirectoryName(FilePath); }
@@ -328,7 +329,7 @@ class FlatButton : Button
 // ======================= 主畫面 =======================
 class MainForm : Form
 {
-    DropCard cardPdf, cardCk, cardCtl;
+    DropCard cardPdf, cardCk, cardCtl; Segmented siteSel; bool loadingSettings;
     Segmented cbKind; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo, tbPress;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
@@ -382,7 +383,7 @@ class MainForm : Form
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         cardPdf = new DropCard { Badge = "1", Title = "單線圖 (PDF / 繪圖Excel)", Hint = "拖入或點擊選擇\nSG / BG 單線圖 PDF，或繪圖用 Excel", Dock = DockStyle.Fill, Margin = new Padding(0, S(4), S(8), S(6)), Filter = "單線圖 PDF / 繪圖 Excel|*.pdf;*.xlsx;*.xlsm" };
         cardCk = new DropCard { Badge = "2", Title = "Checklist 範本", Hint = "沒有母版\n拖入空白 Checklist 設為預設檔", DefaultNote = "內建母版，拖入可更換", Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(6)), Filter = "Checklist|*.xlsx;*.xlsm" };
-        cardCtl = new DropCard { Badge = "3", Title = "工程管控表", Hint = "找不到預設管控表，請拖入\n" + ControlTable.DefaultDir, DefaultNote = "自動讀取最新版，拖入可改用其他檔案", Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
+        cardCtl = new DropCard { Badge = "3", Title = "工程管控表", Hint = "找不到預設管控表，請拖入\n" + ControlTable.Dir, DefaultNote = "自動讀取最新版，拖入可改用其他檔案", Dock = DockStyle.Fill, Margin = new Padding(S(8), S(4), 0, S(6)), Filter = "工程管控表|*.xlsx;*.xlsm" };
         cardPdf.Multi = true;
         cardPdf.FilesChosen += fs => RouteFiles(fs);
         cardCk.FileChosen += f => SetChecklist(f);
@@ -396,6 +397,11 @@ class MainForm : Form
                 if (d.ShowDialog(this) == DialogResult.OK) { File.Copy(m, d.FileName, true); File.SetAttributes(d.FileName, FileAttributes.Normal); Log("母版已另存：" + d.FileName); }
         });
         cardCk.ContextMenuStrip = ckMenu;
+        siteSel = new Segmented { Items = ControlTable.Sites, Font = new Font(Ui.FontName, 8.5f, FontStyle.Bold), Size = new Size(S(96), S(26)) };
+        cardCtl.Controls.Add(siteSel);
+        cardCtl.TopRightInset = siteSel.Width + S(8);
+        cardCtl.Resize += (s, e) => siteSel.Location = new Point(cardCtl.Width - siteSel.Width - S(16), S(16));
+        siteSel.Changed += (s, e) => OnSiteChanged();
         cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); };
         cards.Controls.Add(cardPdf, 0, 0); cards.Controls.Add(cardCk, 1, 0); cards.Controls.Add(cardCtl, 2, 0);
         root.Controls.Add(cards, 0, 1);
@@ -528,41 +534,72 @@ class MainForm : Form
         t.Controls.Add(l, col, row); t.Controls.Add(c, col + 1, row);
     }
 
-    // ---- 問題回饋：整理成 GitHub Issue (標題 [回饋]) 開瀏覽器送出，內容也複製到剪貼簿 ----
-    const string FeedbackUrl = "https://github.com/amd10614-hub/-checklist/issues/new";
+    // ---- 問題回饋：寫進 S 槽共用回饋檔 (同一個檔案一直往下加，編號 1. 2. 3. …) ----
+    // TODO：回饋檔位置待提供，填好後就會啟用
+    public const string FeedbackFile = "";
     void ShowFeedback()
     {
         using (var f = new Form { Text = "問題回饋", StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(520), S(380)), BackColor = Ui.Bg, Font = Font })
         {
             var lb = new Label { Text = "遇到什麼問題 / 想要什麼功能？(寫越具體越好，例：哪台機台、哪一欄填錯)", AutoSize = false, Location = new Point(S(14), S(12)), Size = new Size(S(492), S(36)), ForeColor = Ui.Ink };
             var tb = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Location = new Point(S(14), S(50)), Size = new Size(S(492), S(200)), AcceptsReturn = true };
-            var ck = new CheckBox { Text = "附上目前畫面資料與紀錄 (機台碼、類型、日期、下方紀錄)", Checked = true, AutoSize = true, Location = new Point(S(14), S(260)), ForeColor = Ui.Sub };
-            var note = new Label { Text = "按「送出」會開啟 GitHub 回饋頁 (需登入 GitHub)，內容已自動填好，再按 Submit new issue 即可。", AutoSize = false, Location = new Point(S(14), S(284)), Size = new Size(S(492), S(48)), ForeColor = Ui.Sub };
+            var ck = new CheckBox { Text = "附上目前畫面資料 (機台碼、類型、日期、最後幾行紀錄)", Checked = true, AutoSize = true, Location = new Point(S(14), S(260)), ForeColor = Ui.Sub };
+            var note = new Label { Text = "按「送出」會寫進 S 槽的共用回饋檔 (不用登入)，之後統一整理處理。", AutoSize = false, Location = new Point(S(14), S(284)), Size = new Size(S(492), S(48)), ForeColor = Ui.Sub };
             var ok = new Button { Text = "送出", Location = new Point(S(330), S(340)), Size = new Size(S(84), S(30)), DialogResult = DialogResult.OK };
             var cancel = new Button { Text = "取消", Location = new Point(S(422), S(340)), Size = new Size(S(84), S(30)), DialogResult = DialogResult.Cancel };
             f.Controls.AddRange(new Control[] { lb, tb, ck, note, ok, cancel });
-            f.AcceptButton = null; f.CancelButton = cancel;
+            f.CancelButton = cancel;
             if (f.ShowDialog(this) != DialogResult.OK || tb.Text.Trim() == "") return;
-            string first = tb.Text.Trim().Split('\n')[0].Trim();
-            if (first.Length > 40) first = first.Substring(0, 40) + "…";
             var body = new StringBuilder();
-            body.AppendLine(tb.Text.Trim()).AppendLine();
-            body.AppendLine("---").AppendLine("- 版本：v" + Program.Version);
+            foreach (var l in tb.Text.Trim().Replace("\r", "").Split('\n')) body.AppendLine("    " + l);
             if (ck.Checked)
             {
-                body.AppendLine("- 類型：" + Kind + "　機台碼：" + tbTool.Text + "　工程名稱：" + tbProject.Text);
-                body.AppendLine("- 申請日期：" + tbApply.Text + "　會勘日期：" + tbInspect.Text + "　保壓日期：" + tbPress.Text);
+                body.AppendLine("    〔" + Kind + "｜機台碼 " + tbTool.Text + "｜申請 " + tbApply.Text + "｜會勘 " + tbInspect.Text + "｜保壓 " + tbPress.Text + "｜" + ControlTable.Site + "〕");
                 var lines = tbLog.Lines.Where(x => x.Trim() != "").ToArray();
-                body.AppendLine().AppendLine("紀錄 (最後 15 行)：").AppendLine("```");
-                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 15))) body.AppendLine(l);
-                body.AppendLine("```");
+                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 5))) body.AppendLine("    > " + l);
             }
-            string text = body.ToString();
-            try { Clipboard.SetText("[回饋] " + first + "\r\n\r\n" + text); } catch { }
-            string url = FeedbackUrl + "?labels=" + Uri.EscapeDataString("回饋") + "&title=" + Uri.EscapeDataString("[回饋] " + first) + "&body=" + Uri.EscapeDataString(text);
-            if (url.Length > 7000) url = FeedbackUrl + "?title=" + Uri.EscapeDataString("[回饋] " + first) + "&body=" + Uri.EscapeDataString(text.Substring(0, Math.Min(text.Length, 1500)) + "\n…(內容太長，完整內容已複製到剪貼簿，請貼上)");
-            try { System.Diagnostics.Process.Start(url); Log("已開啟 GitHub 回饋頁 (內容也複製到剪貼簿)"); }
-            catch (Exception ex) { MessageBox.Show(this, "無法開啟瀏覽器：" + ex.Message + "\n內容已複製到剪貼簿，請到 " + FeedbackUrl + " 貼上。", Text); }
+            string head = DateTime.Now.ToString("yyyy/MM/dd HH:mm") + "｜v" + Program.Version + "｜" + Environment.UserName;
+            if (FeedbackFile == "")
+            {
+                try { Clipboard.SetText(head + Environment.NewLine + body); } catch { }
+                MessageBox.Show(this, "回饋檔的位置還沒設定，內容已複製到剪貼簿，請先貼給負責人。", Text);
+                return;
+            }
+            try
+            {
+                int no = AppendFeedback(FeedbackFile, head, body.ToString());
+                Log("已送出問題回饋 (第 " + no + " 筆)：" + FeedbackFile);
+                MessageBox.Show(this, "已送出，這是第 " + no + " 筆回饋，謝謝！", Text);
+            }
+            catch (Exception ex)
+            {
+                try { Clipboard.SetText(head + Environment.NewLine + body); } catch { }
+                MessageBox.Show(this, "寫入回饋檔失敗：" + ex.Message + "\n內容已複製到剪貼簿。", Text);
+            }
+        }
+    }
+    // 回饋檔：編號接著最後一筆往下 (1. 2. 3. …)；別人正在寫時重試幾次
+    static int AppendFeedback(string path, string head, string body)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+                {
+                    string old; using (var rd = new StreamReader(fs, Encoding.UTF8, true, 4096, true)) old = rd.ReadToEnd();
+                    int no = 1;
+                    foreach (Match m in Regex.Matches(old, @"(?m)^(\d+)\. ")) no = Math.Max(no, int.Parse(m.Groups[1].Value) + 1);
+                    string text = (old.Length > 0 && !old.EndsWith("\n") ? Environment.NewLine : "") + no + ". " + head + Environment.NewLine + body + Environment.NewLine;
+                    fs.Seek(0, SeekOrigin.End);
+                    if (fs.Length == 0) { var bom = Encoding.UTF8.GetPreamble(); fs.Write(bom, 0, bom.Length); }
+                    var bytes = new UTF8Encoding(false).GetBytes(text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+                    fs.Write(bytes, 0, bytes.Length);
+                    return no;
+                }
+            }
+            catch (IOException) { if (attempt >= 5) throw; System.Threading.Thread.Sleep(400); }
         }
     }
 
@@ -695,6 +732,7 @@ class MainForm : Form
                 }
             string v;
             if (vals.TryGetValue("to", out v)) tbTo.Text = v;
+            if (vals.TryGetValue("site", out v) && ControlTable.Sites.Contains(v)) { ControlTable.Site = v; loadingSettings = true; siteSel.Value = v; loadingSettings = false; }
             if (vals.TryGetValue("lastver", out v)) lastRunVersion = v;
             else if (File.Exists(settingsFile)) lastRunVersion = "舊版";   // v4.3 以前沒有記錄版本
             // 舊版設定 (checklist= / master=) 視為 SG
@@ -735,6 +773,7 @@ class MainForm : Form
                 lines.Add("checklist_" + k + "=" + (c ?? ""));
             }
             lines.Add("master_pack=" + Master.Signature());
+            lines.Add("site=" + ControlTable.Site);
             lines.Add("lastver=" + Program.Version);
             File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
@@ -891,6 +930,26 @@ class MainForm : Form
     ControlResult lastCtl;
     static string Fmt(DateTime? d) { return d == null ? "" : d.Value.ToString("yyyy/MM/dd"); }
 
+    void UpdateCtlHint()
+    {
+        cardCtl.Hint = ControlTable.Dir == "" ? "找不到預設管控表，請拖入\n" + ControlTable.Site + " 的管控表位置尚未設定"
+                                              : "找不到預設管控表，請拖入\n" + ControlTable.Dir;
+        cardCtl.Invalidate();
+    }
+    // 切換廠區 (后里 / 銅鑼)：改讀該廠區資料夾裡最新的管控表
+    void OnSiteChanged()
+    {
+        ControlTable.Site = siteSel.Value;
+        UpdateCtlHint();
+        if (loadingSettings) return;
+        lastCtl = null;
+        if (cardCtl.IsDefault || string.IsNullOrEmpty(controlPath)) { controlPath = null; cardCtl.FilePath = null; cardCtl.IsDefault = false; cardCtl.Invalidate(); }
+        SaveSettings();
+        if (ControlTable.Dir == "") { Log("⚠ " + ControlTable.Site + " 管控表的位置還沒設定，請先拖入管控表"); return; }
+        Log("切換到 " + ControlTable.Site + "：讀取 " + ControlTable.Dir);
+        FindDefaultControlAsync();
+    }
+
     void ShowDefaultControl(string f)
     {
         if (f == null || (!string.IsNullOrEmpty(controlPath) && !cardCtl.IsDefault)) return;
@@ -901,21 +960,23 @@ class MainForm : Form
     {
         new System.Threading.Thread(() =>
         {
-            string f = null; try { f = ControlTable.FindLatest(ControlTable.DefaultDir); } catch { }
-            try { BeginInvoke((MethodInvoker)(() => { if (f != null) { ShowDefaultControl(f); Log("預設管控表：" + Path.GetFileName(f)); } else Log("⚠ 找不到 " + ControlTable.DefaultDir + " 內的「后里美光-工程管控表-」，請拖入管控表"); })); } catch { }
+            string site = ControlTable.Site, dir = ControlTable.Dir;
+            string f = null; try { if (dir != "") f = ControlTable.FindLatest(dir); } catch { }
+            try { BeginInvoke((MethodInvoker)(() => { if (site != ControlTable.Site) return; if (f != null) { ShowDefaultControl(f); if (lastCtl == null && (drawing != null || tbTool.Text.Trim() != "")) RunLookup(); Log("預設管控表：" + Path.GetFileName(f)); } else Log("⚠ 找不到 " + ControlTable.Dir + " 內的「工程管控表」，請拖入管控表"); })); } catch { }
         }) { IsBackground = true }.Start();
     }
 
     string ResolveControl()
     {
         if (!string.IsNullOrEmpty(controlPath) && File.Exists(controlPath)) return controlPath;
+        if (ControlTable.Dir == "") { Log("⚠ " + ControlTable.Site + " 管控表的位置還沒設定，請拖入管控表"); return null; }
         try
         {
-            var f = ControlTable.FindLatest(ControlTable.DefaultDir);
+            var f = ControlTable.FindLatest(ControlTable.Dir);
             if (f != null) { ShowDefaultControl(f); Log("自動讀取管控表：" + Path.GetFileName(f)); return f; }
-            Log("⚠ 找不到預設資料夾內的「后里美光-工程管控表-」，請拖入管控表");
+            Log("⚠ 找不到預設資料夾內的「工程管控表」，請拖入管控表");
         }
-        catch (Exception ex) { Log("⚠ 無法存取 " + ControlTable.DefaultDir + "：" + ex.Message); }
+        catch (Exception ex) { Log("⚠ 無法存取 " + ControlTable.Dir + "：" + ex.Message); }
         return null;
     }
 
