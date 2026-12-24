@@ -77,7 +77,7 @@ static class StepFill
             if (cnt > 0) { string t = text(c); nY += Regex.Matches(t, @"_Y_").Count; nNA += Regex.Matches(t, @"_NA_").Count; }
         }
         // 2) 施作期間：Pre hook up / Hook up / Turn on 日期
-        Func<DateTime?, string> f = d => d == null ? null : d.Value.ToString("yyyy/MM/dd");
+        Func<DateTime?, string> f = d => d == null ? null : d.Value.ToString("MM/dd");   // 施作期間、檢點日期不寫年
         var period = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("Pre hook up") && t.Contains("Turn on") && t.Contains("___"); });
         if (period != null)
             FillCell(period, sis, fonts, xfs, (b, a) =>

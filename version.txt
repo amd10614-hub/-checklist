@@ -1,5 +1,3 @@
-4.6
+4.7
 Checklist填表工具.exe
-NG：步驟說明欄自動填 Y / NA (淺灰小字、會計用底線)，焊機廠牌填 Swagelok
-NG：施作期間填 Pre hook up / Hook up / Turn on 日期 (管控表)
-NG：檢點日期 Hook up 以前填 PRE HOOK UP 日、以後填 HOOK UP 日；保壓相關列不填
+NG：施作期間、檢點日期不寫年 (例 11/18)
