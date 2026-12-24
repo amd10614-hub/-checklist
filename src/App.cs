@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("6.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.5.0.0")]
 
 static class Program
 {
-    public const string Version = "6.4";
+    public const string Version = "6.5";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -404,7 +404,7 @@ class MainForm : Form
         cardCtl.TopRightInset = siteSel.Width + S(8);
         cardCtl.Resize += (s, e) => siteSel.Location = new Point(cardCtl.Width - siteSel.Width - S(16), S(16));
         siteSel.Changed += (s, e) => OnSiteChanged();
-        cardCtl.FileChosen += f => { controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); };
+        cardCtl.FileChosen += f => { ResetOutput(); controlPath = f; cardCtl.FilePath = f; cardCtl.IsDefault = false; cardCtl.Invalidate(); RunLookup(); };
         cards.Controls.Add(cardPdf, 0, 0); cards.Controls.Add(cardCk, 1, 0); cards.Controls.Add(cardCtl, 2, 0);
         root.Controls.Add(cards, 0, 1);
 
@@ -782,8 +782,16 @@ class MainForm : Form
         catch { }
     }
 
+    // 換了單線圖 / 範本 / 管控表 → 「開啟檔案」「開啟資料夾」回到還沒輸出的狀態
+    void ResetOutput()
+    {
+        lastOutput = null;
+        btnOpen.Enabled = btnFolder.Enabled = false; btnOpen.Invalidate(); btnFolder.Invalidate();
+    }
+
     void RouteFile(string f)
     {
+        ResetOutput();
         string ext = Path.GetExtension(f).ToLowerInvariant();
         if (ext == ".pdf") { LoadDrawing(f); return; }
         if (ext != ".xlsx" && ext != ".xlsm") { Log("不支援的檔案：" + Path.GetFileName(f)); return; }
@@ -802,6 +810,7 @@ class MainForm : Form
     // 拖入 Checklist：依 Title 頁判斷是 SG / BG / NG 表單，設為該類型的自訂範本
     void SetChecklist(string f)
     {
+        ResetOutput();
         string k = Master.KindOfFile(f);
         customTpl[k] = f;
         Log("已設定 " + k + " (" + KindName(k) + ") 的 Checklist 範本：" + Path.GetFileName(f));
@@ -811,6 +820,7 @@ class MainForm : Form
     // 一次拖入多個檔案：非 PDF 先處理，所有 PDF 合併成同一份單線圖
     void RouteFiles(string[] files)
     {
+        ResetOutput();
         var pdfs = files.Where(f => f.ToLowerInvariant().EndsWith(".pdf")).ToList();
         foreach (var f in files.Where(f => !f.ToLowerInvariant().EndsWith(".pdf"))) RouteFile(f);
         if (pdfs.Count == 1) LoadDrawing(pdfs[0]);
