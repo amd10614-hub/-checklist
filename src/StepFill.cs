@@ -175,7 +175,7 @@ static class StepFill
         // 4) 列印排版：寬度縮到一頁、「使用說明」前分頁 (第 1 頁放管線表)
         int instrRow = cells.Where(c => text(c).Trim().StartsWith("使用說明")).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
         AdjustPrint(sd.Parent, instrRow);
-        try { Paginate(z, sd.Parent, fonts, instrRow, cells, text, rowOf, colOf, log); }
+        try { Paginate(z, sd.Parent, fonts, instrRow, L.FirstRow, cells, text, rowOf, colOf, log); }
         catch (Exception ex) { log("⚠ 自動分頁計算失敗，沿用範本分頁：" + ex.Message); }
         // 樣式有新增 → 寫回 styles.xml
         fonts.SetAttributeValue("count", fonts.Elements(X("font")).Count());
@@ -205,25 +205,11 @@ static class StepFill
         var ps = ws.Element(X("pageSetup"));
         if (ps == null) { ps = new XElement(X("pageSetup")); InsertInOrder(ws, ps); }
         ps.SetAttributeValue("fitToWidth", 1); ps.SetAttributeValue("fitToHeight", 0);
-        // 「使用說明」那列之前分頁
-        if (instrRow > 1)
-        {
-            var rb = ws.Element(X("rowBreaks"));
-            if (rb == null) { rb = new XElement(X("rowBreaks")); InsertInOrder(ws, rb); }
-            int id = instrRow - 1;
-            if (!rb.Elements(X("brk")).Any(b => (int?)b.Attribute("id") == id))
-            {
-                var nb = new XElement(X("brk"), new XAttribute("id", id), new XAttribute("max", 16383), new XAttribute("man", 1));
-                var later = rb.Elements(X("brk")).FirstOrDefault(b => ((int?)b.Attribute("id") ?? 0) > id);
-                if (later != null) later.AddBeforeSelf(nb); else rb.Add(nb);
-            }
-            int n = rb.Elements(X("brk")).Count();
-            rb.SetAttributeValue("count", n); rb.SetAttributeValue("manualBreakCount", n);
-        }
+        // 分頁由 Paginate 計算 (第 1 頁放得下整張管線表就從「使用說明」換頁，放不下就接著往下排)
     }
 
     // 依列高 / 欄寬 / 紙張算每頁放得下多少列，盡量填滿；換頁優先斷在大段落標題 (…日期+檢查人簽名) 前，步驟不切開
-    static void Paginate(ZipArchive z, XElement ws, XElement fonts, int instrRow, List<XElement> cells,
+    static void Paginate(ZipArchive z, XElement ws, XElement fonts, int instrRow, int firstData, List<XElement> cells,
         Func<XElement, string> text, Func<string, int> rowOf, Func<string, string> colOf, Action<string> log)
     {
         if (instrRow < 2) return;
@@ -274,6 +260,8 @@ static class StepFill
         if (pt.Success) for (int r = int.Parse(pt.Groups[1].Value); r <= int.Parse(pt.Groups[2].Value); r++) cap -= H(r);
         // 可以斷頁的位置：步驟開頭 (C 欄有字) 或段落標題列
         var stepStart = new HashSet<int>(); var header = new HashSet<int>();
+        for (int r = firstData; r < instrRow; r++) stepStart.Add(r);   // 管線表每一列都可斷
+        stepStart.Add(instrRow); header.Add(instrRow);                  // 「使用說明」視同段落標題
         foreach (var c in cells)
         {
             string rf = (string)c.Attribute("r"); int rn = rowOf(rf); if (rn <= instrRow) continue;
@@ -282,8 +270,12 @@ static class StepFill
             if ((col == "A" || col == "B") && t.Contains("檢查人簽名")) header.Add(rn);
         }
         // 段落標題後面緊接的「步驟名稱」等表頭列也算在標題裡
-        var breaks = new List<int> { instrRow - 1 };
-        int start = instrRow;
+        var breaks = new List<int>();
+        int start = pa.Success ? int.Parse(pa.Groups[2].Value) : 1;
+        if (pt.Success && start <= int.Parse(pt.Groups[2].Value)) start = int.Parse(pt.Groups[2].Value) + 1;
+        // 第 1 頁：整張管線表 (到使用說明前) 放得下 → 直接在使用說明前換頁
+        double first = 0; for (int r = start; r < instrRow; r++) first += H(r);
+        if (first <= cap) { breaks.Add(instrRow - 1); start = instrRow; }
         while (true)
         {
             double acc = 0; int best = -1, bestHeader = -1;
@@ -293,7 +285,7 @@ static class StepFill
                 if (r > start && (stepStart.Contains(r) || header.Contains(r)))
                 {
                     // 段落標題不要孤零零留在頁尾：標題的下一列才算可斷點
-                    if (!header.Contains(r - 1)) { best = r; if (header.Contains(r) && acc >= cap * 0.55) bestHeader = r; }
+                    if (!header.Contains(r - 1) || r - 1 == instrRow) { best = r; if (header.Contains(r) && acc >= cap * 0.55) bestHeader = r; }
                 }
                 acc += H(r);
                 if (acc > cap) break;
