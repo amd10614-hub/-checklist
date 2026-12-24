@@ -175,6 +175,8 @@ static class StepFill
         // 4) 列印排版：寬度縮到一頁、「使用說明」前分頁 (第 1 頁放管線表)
         int instrRow = cells.Where(c => text(c).Trim().StartsWith("使用說明")).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
         AdjustPrint(sd.Parent, instrRow);
+        try { Paginate(z, sd.Parent, fonts, instrRow, cells, text, rowOf, colOf, log); }
+        catch (Exception ex) { log("⚠ 自動分頁計算失敗，沿用範本分頁：" + ex.Message); }
         // 樣式有新增 → 寫回 styles.xml
         fonts.SetAttributeValue("count", fonts.Elements(X("font")).Count());
         xfs.SetAttributeValue("count", xfs.Elements(X("xf")).Count());
@@ -218,6 +220,96 @@ static class StepFill
             int n = rb.Elements(X("brk")).Count();
             rb.SetAttributeValue("count", n); rb.SetAttributeValue("manualBreakCount", n);
         }
+    }
+
+    // 依列高 / 欄寬 / 紙張算每頁放得下多少列，盡量填滿；換頁優先斷在大段落標題 (…日期+檢查人簽名) 前，步驟不切開
+    static void Paginate(ZipArchive z, XElement ws, XElement fonts, int instrRow, List<XElement> cells,
+        Func<XElement, string> text, Func<string, int> rowOf, Func<string, string> colOf, Action<string> log)
+    {
+        if (instrRow < 2) return;
+        // 列印範圍、標題列
+        string wbx; using (var st = z.GetEntry("xl/workbook.xml").Open()) using (var rd = new StreamReader(st)) wbx = rd.ReadToEnd();
+        var pa = Regex.Match(wbx, @"_xlnm\.Print_Area""[^>]*>[^<]*supervisor[^<]*!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)<");
+        var pt = Regex.Match(wbx, @"_xlnm\.Print_Titles""[^>]*>[^<]*supervisor[^<]*!\$?(\d+):\$?(\d+)<");
+        var sfp = ws.Element(X("sheetFormatPr"));
+        double defH = sfp != null && sfp.Attribute("defaultRowHeight") != null ? double.Parse((string)sfp.Attribute("defaultRowHeight"), CultureInfo.InvariantCulture) : 15;
+        var heights = new Dictionary<int, double>(); var hidden = new HashSet<int>();
+        foreach (var r in ws.Element(X("sheetData")).Elements(X("row")))
+        {
+            int rn = (int)r.Attribute("r");
+            if ((string)r.Attribute("hidden") == "1") hidden.Add(rn);
+            if (r.Attribute("ht") != null) heights[rn] = double.Parse((string)r.Attribute("ht"), CultureInfo.InvariantCulture);
+        }
+        Func<int, double> H = r => hidden.Contains(r) ? 0 : (heights.ContainsKey(r) ? heights[r] : defH);
+        int lastRow = pa.Success ? int.Parse(pa.Groups[4].Value) : heights.Keys.DefaultIfEmpty(instrRow).Max();
+        int colA = pa.Success ? XlsxReader.ColIndex(pa.Groups[1].Value + "1") : 0, colB = pa.Success ? XlsxReader.ColIndex(pa.Groups[3].Value + "1") : 40;
+        // 欄寬 → 點
+        double fsz = 11; var f0 = fonts.Elements(X("font")).FirstOrDefault();
+        if (f0 != null && f0.Element(X("sz")) != null) double.TryParse((string)f0.Element(X("sz")).Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out fsz);
+        double mdw = Math.Round(7 * fsz / 11.0);
+        double defW = sfp != null && sfp.Attribute("defaultColWidth") != null ? double.Parse((string)sfp.Attribute("defaultColWidth"), CultureInfo.InvariantCulture) : 9;
+        var colW = new Dictionary<int, double>();
+        var cols = ws.Element(X("cols"));
+        if (cols != null)
+            foreach (var c in cols.Elements(X("col")))
+            {
+                int mn = (int)c.Attribute("min") - 1, mx = (int)c.Attribute("max") - 1;
+                double w = (string)c.Attribute("hidden") == "1" ? 0 : double.Parse((string)c.Attribute("width") ?? "0", CultureInfo.InvariantCulture);
+                for (int i = mn; i <= mx && i <= colB; i++) colW[i] = w;
+            }
+        double totalW = 0;
+        for (int i = colA; i <= colB; i++)
+        {
+            double w = colW.ContainsKey(i) ? colW[i] : defW;
+            totalW += Math.Truncate((256 * w + Math.Truncate(128 / mdw)) / 256 * mdw) * 0.75;
+        }
+        // 紙張 (點)
+        var ps = ws.Element(X("pageSetup")); var pm = ws.Element(X("pageMargins"));
+        int paper = ps != null && ps.Attribute("paperSize") != null ? (int)ps.Attribute("paperSize") : 9;
+        double pw = paper == 8 ? 841.9 : paper == 9 ? 595.3 : 612, ph = paper == 8 ? 1190.6 : paper == 9 ? 841.9 : 792;
+        if ((string)ps.Attribute("orientation") == "landscape") { var t = pw; pw = ph; ph = t; }
+        Func<string, double> mg = n => pm != null && pm.Attribute(n) != null ? double.Parse((string)pm.Attribute(n), CultureInfo.InvariantCulture) * 72 : 54;
+        double scale = Math.Min(1.0, Math.Floor((pw - mg("left") - mg("right")) / totalW * 100) / 100);
+        double cap = (ph - mg("top") - mg("bottom")) / scale * 0.97;   // 留 3% 誤差
+        if (pt.Success) for (int r = int.Parse(pt.Groups[1].Value); r <= int.Parse(pt.Groups[2].Value); r++) cap -= H(r);
+        // 可以斷頁的位置：步驟開頭 (C 欄有字) 或段落標題列
+        var stepStart = new HashSet<int>(); var header = new HashSet<int>();
+        foreach (var c in cells)
+        {
+            string rf = (string)c.Attribute("r"); int rn = rowOf(rf); if (rn <= instrRow) continue;
+            string col = colOf(rf), t = text(c);
+            if (col == "C" && t.Trim() != "") stepStart.Add(rn);
+            if ((col == "A" || col == "B") && t.Contains("檢查人簽名")) header.Add(rn);
+        }
+        // 段落標題後面緊接的「步驟名稱」等表頭列也算在標題裡
+        var breaks = new List<int> { instrRow - 1 };
+        int start = instrRow;
+        while (true)
+        {
+            double acc = 0; int best = -1, bestHeader = -1;
+            int r = start;
+            for (; r <= lastRow; r++)
+            {
+                if (r > start && (stepStart.Contains(r) || header.Contains(r)))
+                {
+                    // 段落標題不要孤零零留在頁尾：標題的下一列才算可斷點
+                    if (!header.Contains(r - 1)) { best = r; if (header.Contains(r) && acc >= cap * 0.55) bestHeader = r; }
+                }
+                acc += H(r);
+                if (acc > cap) break;
+            }
+            if (r > lastRow) break;                 // 剩下的放得進最後一頁
+            int b = bestHeader > 0 ? bestHeader : best;
+            if (b <= start) break;                  // 單一步驟比一頁還高，交給 Excel
+            breaks.Add(b - 1); start = b;
+        }
+        var rb = ws.Element(X("rowBreaks"));
+        if (rb == null) { rb = new XElement(X("rowBreaks")); InsertInOrder(ws, rb); }
+        rb.RemoveNodes();
+        foreach (var id in breaks.Distinct().OrderBy(x => x))
+            rb.Add(new XElement(X("brk"), new XAttribute("id", id), new XAttribute("max", 16383), new XAttribute("man", 1)));
+        rb.SetAttributeValue("count", breaks.Count); rb.SetAttributeValue("manualBreakCount", breaks.Count);
+        log("列印排版：縮放約 " + Math.Round(scale * 100) + "%，步驟頁 " + breaks.Count + " 頁 (盡量填滿、斷在段落前)");
     }
 
     static XElement GetCell(XElement sd, string refName)
