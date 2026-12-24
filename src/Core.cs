@@ -634,7 +634,7 @@ class Layout
                 var lay = new Layout
                 {
                     Kind = kind, FirstRow = 12, TemplateLastRow = 16,
-                    Project = "F3", Apply = "AL3", Inspect = null, Tool = "F4", ToExt = null,
+                    Project = "F3", Apply = "AL3", Inspect = null, Tums = "AB3", Tool = "F4", ToExt = null,
                     Gas = "B", Take = "E", Loc = "I", Material = "K", Comp = "Q", Floor = "U", Size = "W",
                     LocText = (f, col, tool) => "樓層: " + f + "\n柱位: " + col + "\n機台碼: " + tool
                 };
