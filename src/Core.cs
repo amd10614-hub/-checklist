@@ -639,9 +639,8 @@ class Layout
                 }
                 else
                 {
-                    // BA 同 NG 規則：Component = Abatement-Main；TMS壓力需求 (Z) = 0 kg/cm2
+                    // BA 同 NG 規則：Component = Abatement-Main (TMS壓力需求不填)
                     lay.Fixed["Q"] = "Abatement-Main";
-                    lay.Fixed["Z"] = "____0____kg/cm2";
                 }
                 return lay;
             default:     // MTF FA - TI Special Gas Hook up Checklist
