@@ -14,7 +14,7 @@ mkdir -p release
 mcs -nologo -target:winexe -platform:anycpu -optimize+ -win32icon:src/app.ico -codepage:utf8 -nostdlib \
  -r:$A/mscorlib.dll -r:$A/System.dll -r:$A/System.Core.dll -r:$A/System.Windows.Forms.dll -r:$A/System.Drawing.dll \
  -r:$A/System.IO.Compression.dll -r:$A/System.IO.Compression.FileSystem.dll -r:$A/System.Xml.dll -r:$A/System.Xml.Linq.dll \
- -resource:templates/templates.pack,templates.pack \
+ -resource:templates/templates.pack,templates.pack -resource:version.txt,version.txt \
  -out:release/ChecklistFiller.exe src/*.cs
 mv release/ChecklistFiller.exe "release/Checklist填表工具.exe"
 echo "OK -> release/Checklist填表工具.exe"

@@ -1,4 +1,3 @@
-4.3
+4.4
 Checklist填表工具.exe
-母版依 PRE HOOK UP 日期選版本 (BG/NG/BA：7/23 起 V2；SG：10/21 起 V3)
-BG 圖裡有 BA 時，另外輸出 BA (Breathe Air) Checklist
+更新完成後會跳出「這版更新了什麼」

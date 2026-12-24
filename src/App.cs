@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.4.0.0")]
 
 static class Program
 {
-    public const string Version = "4.3";
+    public const string Version = "4.4";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -574,6 +574,7 @@ class MainForm : Form
         Log("氣體工法表：" + MethodTable.Source + " (" + MethodTable.Map.Count + " 種氣體)");
         LoadSettings();
         FindDefaultControlAsync();
+        ShowWhatsNew();
         CheckUpdate(false);
         // 拖檔案到 exe 圖示上開啟
         RouteFiles(startArgs.Where(File.Exists).ToArray());
@@ -606,6 +607,27 @@ class MainForm : Form
         catch (Exception ex) { Log("✖ 母版載入失敗：" + ex.Message); }
     }
 
+    // ---- 更新後顯示「這版更新了什麼」(內容來自編譯時嵌入的 version.txt) ----
+    string lastRunVersion;
+    void ShowWhatsNew()
+    {
+        if (lastRunVersion == null || lastRunVersion == Program.Version) { if (lastRunVersion == null) SaveSettings(); return; }   // 第一次使用不顯示
+        string notes = "";
+        try
+        {
+            using (var st = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("version.txt"))
+            using (var r = new StreamReader(st, Encoding.UTF8))
+            {
+                var lines = r.ReadToEnd().Replace("\r", "").Split('\n'.ToString().ToCharArray()).Skip(2).Where(l => l.Trim() != "").Select(l => "• " + l.Trim());
+                notes = string.Join("\n", lines);
+            }
+        }
+        catch { }
+        Log("已更新到 v" + Program.Version + " (原本 " + (lastRunVersion == "舊版" ? "舊版" : "v" + lastRunVersion) + ")" + (notes == "" ? "" : "：" + notes.Replace("\n", " ")));
+        lastRunVersion = Program.Version; SaveSettings();
+        BeginInvoke((MethodInvoker)(() => MessageBox.Show(this, "已更新到 v" + Program.Version + "\n\n這版更新了：\n" + (notes == "" ? "(無說明)" : notes), "更新完成", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+    }
+
     void LoadSettings()
     {
         try
@@ -619,6 +641,8 @@ class MainForm : Form
                 }
             string v;
             if (vals.TryGetValue("to", out v)) tbTo.Text = v;
+            if (vals.TryGetValue("lastver", out v)) lastRunVersion = v;
+            else if (File.Exists(settingsFile)) lastRunVersion = "舊版";   // v4.3 以前沒有記錄版本
             // 舊版設定 (checklist= / master=) 視為 SG
             if (vals.TryGetValue("checklist", out v) && !vals.ContainsKey("checklist_SG")) vals["checklist_SG"] = v;
             if (vals.TryGetValue("master", out v) && !vals.ContainsKey("master_SG")) vals["master_SG"] = v;
@@ -657,6 +681,7 @@ class MainForm : Form
                 lines.Add("checklist_" + k + "=" + (c ?? ""));
             }
             lines.Add("master_pack=" + Master.Signature());
+            lines.Add("lastver=" + Program.Version);
             File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
         catch { }
