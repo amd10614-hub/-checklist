@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("6.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.2.0.0")]
 
 static class Program
 {
-    public const string Version = "6.1";
+    public const string Version = "6.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -37,6 +37,8 @@ static class Program
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         MethodTable.LoadBuiltin();
         var di = DrawingParser.Parse(a[1]);
+        if (Environment.GetEnvironmentVariable("DUMP") == "1")
+            foreach (var g in di.Lines) Console.WriteLine("  | " + g.Gas + " | " + g.TakeOff + " | " + g.Dest + " | " + g.Component + " | " + g.Floor + " | P=" + g.Pressure + " F=" + g.Flow + " | " + g.Spec);
         var data = Engine.Build(di, a.Length > 3 ? a[3] : null, a.Length > 5 ? a[5] : "", Console.WriteLine);
         // 範本是 NG / BA → 只留該類氣體 (測試 BG 圖拆出的 NG/BA 表)
         string tk;

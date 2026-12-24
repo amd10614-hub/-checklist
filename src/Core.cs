@@ -51,7 +51,7 @@ static class DrawingParser
                || Regex.IsMatch(component ?? "", @"^\s*(MF\d*|Main\s*frame)\b", RegexOptions.IgnoreCase);
         return exh && mf;
     }
-    static readonly Regex rxDest = new Regex(@"^\s*\d+(?:[./]\d+)*\s*(?:""|”|″|A|'')?\s+([A-Za-z0-9]+-[A-Za-z0-9]+-\d+[A-Za-z]?)\b");
+    static readonly Regex rxDest = new Regex(@"^\s*\d+(?:[./]\d+)*\s*(?:""|”|″|A|''|inch|nch|in)?\s+([A-Za-z0-9]+-[A-Za-z0-9]+-?\d+[A-Za-z]?)\b", RegexOptions.IgnoreCase);
     static readonly Regex rxSrc = new Regex(@"^(.+?)\s+(\d+(?:/\d+)?\s*(?:""|”|″|'')|\d+A)\s*$");
     static readonly Regex rxTake = new Regex(@"^[A-Za-z0-9][A-Za-z0-9_\-\.]{4,}$");
     static readonly Regex rxTool = new Regex(@"^[A-Z][A-Z0-9]{5,14}$");
@@ -95,6 +95,7 @@ static class DrawingParser
     {
         f = (f ?? "").Trim().ToUpperInvariant();
         var m = Regex.Match(f, @"^(\d+)F$"); if (m.Success) return "L" + m.Groups[1].Value + "0";
+        m = Regex.Match(f, @"^L\.?(\d{2})"); if (m.Success) return "L" + m.Groups[1].Value;   // L.40、L.401/4" (黏在一起)
         return f;
     }
     static bool IsTakeOff(string t)
@@ -167,27 +168,30 @@ static class DrawingParser
             if (dests.Count == 0) continue;
             double minDestX = dests.Min(d => d.X);
             dests = dests.Where(d => d.X >= minDestX - 1 && d.X < minDestX + 0.15 * sizes[pi][0]).OrderBy(d => d.Y).ToList();
-            var srcs = ch.Where(c => c.X < minDestX * 0.45 && rxSrc.IsMatch(c.T) && !rxDest.IsMatch(c.T) && !c.T.ToUpperInvariant().Contains("SUS")).ToList();
+            double destS = dests.Select(d => d.S).OrderBy(x => x).ElementAt(dests.Count / 2);
+            var srcs = ch.Where(c => c.X < minDestX * 0.45 && rxSrc.IsMatch(c.T) && !rxDest.IsMatch(c.T) && !c.T.ToUpperInvariant().Contains("SUS") && c.S < destS * 1.8).ToList();
             // 沒標管徑的氣源 (例「NG」)：左側短名稱，正下方有 Take-off 編號或「待排點」
             foreach (var c in ch)
             {
-                if (srcs.Contains(c) || c.X >= minDestX * 0.45 || !Regex.IsMatch(c.T, @"^[A-Za-z][A-Za-z0-9%/\-\.]{0,14}$") || rxDest.IsMatch(c.T)) continue;
+                if (srcs.Contains(c) || c.X >= minDestX * 0.45 || c.S >= destS * 1.8 || !Regex.IsMatch(c.T, @"^[A-Za-z][A-Za-z0-9%/\-\.]{0,14}$") || rxDest.IsMatch(c.T)) continue;
                 bool hasTake = ch.Any(t => t.Y > c.Y + 0.3 * c.S && t.Y < c.Y + 2.4 * c.S && XOverlap(t, c, 2 * c.S) && IsTakeOff(t.T));
                 if (hasTake) srcs.Add(c);
             }
             var localHdr = ch.Where(c => Regex.IsMatch(c.T, @"^Local\s*Supply$", RegexOptions.IgnoreCase)).Select(c => (double?)c.Y).Min();
+            int pageStart = info.Lines.Count;
             foreach (var d in dests)
             {
                 var gl = new GasLine();
                 string id = rxDest.Match(d.T).Groups[1].Value; gl.Dest = d.T;
-                var szm = Regex.Match(d.T, @"^\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|A|'')?)"); if (szm.Success) gl.Size = szm.Groups[1].Value.Replace("”", "\"").Replace("″", "\"").Replace("''", "\"").Trim();
+                var szm = Regex.Match(d.T, @"^\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|A|''|inch|nch|in)?)", RegexOptions.IgnoreCase); if (szm.Success) gl.Size = Regex.Replace(szm.Groups[1].Value.Replace("”", "\"").Replace("″", "\"").Replace("''", "\""), @"\s*(inch|nch|in)$", "\"", RegexOptions.IgnoreCase).Trim();
                 if (id.ToUpperInvariant().Contains("-SG-")) sgHits++; if (id.ToUpperInvariant().Contains("-BG-")) bgHits++;
                 // component: 目的地正下方
                 var comp = ch.Where(c => c != d && c.Y > d.Y + 0.3 * d.S && c.Y < d.Y + 2.4 * d.S && XOverlap(c, d, d.S) && !rxDest.IsMatch(c.T))
                              .OrderBy(c => c.Y).FirstOrDefault();
                 if (comp != null) gl.Component = StripParen(comp.T);
                 // source: 同列左側
-                var src = srcs.Where(s => s.Y <= d.Y + 1.3 * Math.Max(s.S, d.S) && s.Y >= d.Y - 12 * d.S).OrderByDescending(s => s.Y).FirstOrDefault();
+                // 同列左側；開 TEE 的分支沒有自己的氣源 → 往上找最近的氣源
+                var src = srcs.Where(s => s.Y <= d.Y + 1.3 * Math.Max(s.S, d.S)).OrderByDescending(s => s.Y).FirstOrDefault();
                 if (src != null)
                 {
                     gl.Source = src.T;
@@ -204,7 +208,7 @@ static class DrawingParser
                         if (mid != null) gl.Gas = mid.T;
                     }
                     // 流量 / 壓力：SG 圖為「壓力/流量」(例 3.06/30 = 3.06 kg/cm² / 30 LPM)；BG 圖為「130 LPM」
-                    var fl = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S && Regex.IsMatch(c.T, @"^(L\d{2}|\d{1,2}F)$")).OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
+                    var fl = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S && Regex.IsMatch(c.T, @"^(L\.?\d{2}|\d{1,2}F)$|^L\.\d{2}")).OrderBy(c => Math.Abs(c.Y - d.Y)).FirstOrDefault();
                     if (fl != null) gl.Floor = NormFloor(fl.T);
                     var fpc = ch.Where(c => c.X > src.X1 && c.X1 < d.X && Math.Abs(c.Y - d.Y) < 1.6 * d.S).OrderBy(c => Math.Abs(c.Y - d.Y)).ToList();
                     foreach (var c in fpc)
@@ -229,6 +233,19 @@ static class DrawingParser
                 // Port 是 EXH、TPOC 是 MF / Mainframe → 一定是 VENT
                 if (IsMainframeExhaust(id, gl.Component)) gl.Gas = "VENT";
                 info.Lines.Add(gl);
+            }
+            // 開 TEE：同一個氣源分出去的分支，壓力 / 流量 / 樓層 / 管材只標在主管上 → 分支沿用
+            foreach (var grp in info.Lines.Skip(pageStart).Where(l => l.Source != "").GroupBy(l => l.Source + "|" + l.TakeOff))
+            {
+                var main = grp.FirstOrDefault(l => l.Pressure != "" || l.Flow != "") ?? grp.First();
+                foreach (var l in grp)
+                {
+                    if (l == main) continue;
+                    if (l.Pressure == "" && l.Flow == "") { l.Pressure = main.Pressure; l.Flow = main.Flow; }
+                    if (l.Floor == "") l.Floor = main.Floor;
+                    if (l.Spec == "") { l.Spec = main.Spec; l.SpecHasHeat = main.SpecHasHeat; }
+                    if (l.Material == "") l.Material = main.Material;
+                }
             }
         }
         if (sgHits > bgHits || (sgHits == bgHits && (hasLoc || hasSpecial))) info.Kind = "SG";
