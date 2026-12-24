@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("5.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.7.0.0")]
 
 static class Program
 {
-    public const string Version = "5.6";
+    public const string Version = "5.7";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -46,6 +46,8 @@ static class Program
             data.Lines = data.Lines.Where(l => kk == "NG" ? Engine.IsNG(l.Gas) : Engine.IsBA(l.Gas)).ToList();
             data.Kind = kk; data.GasTitle = Engine.GasTitle(kk); data.Project = Engine.ProjectName(data.Tool, kk);
         }
+        var pd = Environment.GetEnvironmentVariable("PRESSDATE");   // 測試用：保壓日期
+        DateTime pdv; if (!string.IsNullOrEmpty(pd) && DateTime.TryParse(pd, out pdv)) data.PressureDate = pdv;
         ChecklistWriter.Write(a[2], a[4], data, Console.WriteLine);
         Console.WriteLine("OK -> " + a[4]);
         return 0;
@@ -327,7 +329,7 @@ class FlatButton : Button
 class MainForm : Form
 {
     DropCard cardPdf, cardCk, cardCtl;
-    Segmented cbKind; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo;
+    Segmented cbKind; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo, tbPress;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
@@ -350,7 +352,7 @@ class MainForm : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(S(20), S(12), S(20), S(14)), BackColor = Ui.Bg };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(50)));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, DropCard.PreferredHeightFor() + S(12)));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 3 + S(14) + S(12) + S(12) + S(10)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 3 + S(24) + S(14) + S(12) + S(12) + S(10)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
@@ -396,23 +398,25 @@ class MainForm : Form
 
         // ---- 欄位 ----
         var box = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0, S(4), 0, S(8)), Padding = new Padding(S(14), S(14), S(16), S(12)) };
-        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 4, BackColor = Color.White };
+        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 5, BackColor = Color.White };
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(140))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         for (int i = 0; i < 3; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
+        fl.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
-        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
+        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText();
         tbAn2 = new RoundText { Text = "4HR" };
         tbTo = new RoundText(Ui.Yellow1);
-        tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
+        tbApply.Box.ForeColor = tbInspect.Box.ForeColor = tbPress.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
         AddField(fl, 4, 2, "設備負責人/分機", tbTo);
         AddField(fl, 0, 2, "柱位", tbColumn);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日\n會勘日期 = 主機台/附屬設備 會勘日", Margin = new Padding(S(6), 0, 0, 0) };
-        fl.Controls.Add(lblCtl, 2, 2); fl.SetColumnSpan(lblCtl, 2);
+        AddField(fl, 2, 2, "保壓日期", tbPress);
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　保壓日期 = 管控表沒有，自己填 (填了才會寫進檢點日期)", Margin = new Padding(S(6), 0, 0, 0) };
+        fl.Controls.Add(lblCtl, 0, 3); fl.SetColumnSpan(lblCtl, 6);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
         cbKind.Changed += (s, e) => OnKindChanged();
@@ -801,7 +805,7 @@ class MainForm : Form
         tbTool.Text = drawing.ToolCode;
         tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
         tbAn2.Text = Engine.An2(drawing.Kind);
-        tbApply.Text = ""; tbInspect.Text = ""; tbColumn.Text = drawing.Column;
+        tbApply.Text = ""; tbInspect.Text = ""; tbPress.Text = ""; tbColumn.Text = drawing.Column;
         busy = false;
         drawing.Lines = Engine.DedupePorts(drawing.Lines, Log);
         grid.Rows.Clear();
@@ -948,15 +952,15 @@ class MainForm : Form
         grid.EndEdit();
         if (drawing == null && grid.Rows.Count <= 1) { Log("✖ 請先拖入單線圖"); MessageBox.Show(this, "請先拖入單線圖", Text); return; }
         if (lastCtl == null && tbApply.Text == "" && tbInspect.Text == "") RunLookup();
-        bool b1, b2;
+        bool b1, b2, b3;
         var data = new ChecklistData
         {
             Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), Column = tbColumn.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
-            ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2)
+            ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2), PressureDate = ParseDate(tbPress.Text, out b3)
         };
         data.TurnOnDate = lastCtl == null ? null : lastCtl.TurnOnDate;
         data.SgTurnOnDate = lastCtl == null ? null : lastCtl.SgTurnOnDate;
-        if (b1 || b2) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
+        if (b1 || b2 || b3) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
         foreach (DataGridViewRow r in grid.Rows)
         {
             if (r.IsNewRow) continue;
@@ -991,7 +995,7 @@ class MainForm : Form
             jobs.Add(new KeyValuePair<string, ChecklistData>(sub.K, new ChecklistData
             {
                 Project = Engine.ProjectName(data.Tool, sub.K), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
-                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, TurnOnDate = data.TurnOnDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
+                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, TurnOnDate = data.TurnOnDate, SgTurnOnDate = data.SgTurnOnDate, PressureDate = data.PressureDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
             }));
             Log("BG 圖中有 " + sub.K + " " + sub.L.Count + " 條 → 另外輸出 " + sub.K + " (" + KindName(sub.K) + ") Checklist");
         }

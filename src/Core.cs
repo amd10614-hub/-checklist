@@ -689,7 +689,7 @@ class ChecklistData
     public string Project, Tool, ToExt, An2Source, Column = "";
     public string GasTitle = "Special Gas";   // Title 頁標題：Special Gas / Bulk Gas / Natural Gas
     public string Kind = "SG";                // SG / BG / NG：決定用哪種表單的欄位位置
-    public DateTime? ApplyDate, InspectDate, TurnOnDate, SgTurnOnDate;
+    public DateTime? ApplyDate, InspectDate, TurnOnDate, SgTurnOnDate, PressureDate;   // PressureDate = 保壓日 (手填)
     public List<GasLine> Lines = new List<GasLine>();
 }
 

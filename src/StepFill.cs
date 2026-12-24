@@ -161,7 +161,7 @@ static class StepFill
             if (heatRow(row)) { if (hasHeat) continue; val = "無需求"; nNone++; }
             else
             {
-                DateTime? d = testRows.Contains(row) ? null : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
+                DateTime? d = testRows.Contains(row) ? data.PressureDate : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
                 if (d == null) continue;
                 val = f(d); nDate++;
             }
@@ -183,7 +183,7 @@ static class StepFill
         stE.Delete();
         var ne = z.CreateEntry("xl/styles.xml", CompressionLevel.Optimal);
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
-        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (保壓日不填)" + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
+        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列" + (data.PressureDate == null ? " (沒填保壓日期，保壓相關列留空)" : "") + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
         if (turnOn == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
     }
 
