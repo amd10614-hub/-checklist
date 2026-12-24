@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("5.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.2.0.0")]
 
 static class Program
 {
-    public const string Version = "5.1";
+    public const string Version = "5.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -61,7 +61,7 @@ static class Engine
     public static bool IsNG(string gas) { var n = MethodTable.Norm(gas); return n == "NG" || n == "NATURALGAS"; }
     // BA (Breathe Air) 也要從 BG 拉出來另外一份 Checklist
     public static bool IsBA(string gas) { var n = MethodTable.Norm(gas); return n == "BA" || n == "BREATHEAIR"; }
-    public static string An2(string kind) { return kind == "SG" ? "24HR" : "2HR"; }
+    public static string An2(string kind) { return kind == "SG" ? "4HR" : "2HR"; }
     public static string Heat(GasLine g) { return MethodTable.IsHeat(MethodTable.Lookup(g.Gas)) || g.SpecHasHeat ? "Y" : "NA"; }
 
     // 同一個 port (Take-off No.) 有多條管線時只保留第一條；NA 不合併
@@ -90,7 +90,7 @@ static class Engine
             {
                 log(r.Detail);
                 if (!string.IsNullOrEmpty(r.EqId) && r.EqId != d.Tool) { log("機台碼改用管控表 EQ ID：" + r.EqId); d.Tool = r.EqId; }
-                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate; d.TurnOnDate = r.TurnOnDate;
+                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate; d.TurnOnDate = r.TurnOnDate; d.SgTurnOnDate = r.SgTurnOnDate;
             }
             else log("管控表找不到此機台");
         }
@@ -404,7 +404,7 @@ class MainForm : Form
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
         tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
-        tbAn2 = new RoundText { Text = "24HR" };
+        tbAn2 = new RoundText { Text = "4HR" };
         tbTo = new RoundText(Ui.Yellow1);
         tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
@@ -955,6 +955,7 @@ class MainForm : Form
             ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2)
         };
         data.TurnOnDate = lastCtl == null ? null : lastCtl.TurnOnDate;
+        data.SgTurnOnDate = lastCtl == null ? null : lastCtl.SgTurnOnDate;
         if (b1 || b2) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
         foreach (DataGridViewRow r in grid.Rows)
         {

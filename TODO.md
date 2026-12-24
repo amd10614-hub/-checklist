@@ -11,3 +11,7 @@
 - **狀況**：SG 10/21 前要用 V2，但手上只有 SG V1 的檔案，`templates/SG_V2.xlsx` 目前放的是 V1 內容。
 - **待補**：拿到 SG V2 母版後，覆蓋 `templates/SG_V2.xlsx` 重新編譯即可。
 - BA 也只有 V2，7/23 前的 BA 目前也用 V2。
+
+## SG「加熱帶品質 heating jacket Quality」(待補)
+- 機台沒有加熱帶：加熱帶品質 / N2 purge / 加熱帶 TURN ON 各列 → 檢點日期填「無需求」(已做)
+- 機台有加熱帶：需改成「參考附件」的填法 → 等附件

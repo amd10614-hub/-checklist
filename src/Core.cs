@@ -503,6 +503,7 @@ class XlsxReader
 class ControlResult
 {
     public string Sheet, EqId, Micap; public int Row;
+    public DateTime? SgTurnOnDate;             // HOOK-UP S/G 的 TURN ON 日
     public DateTime? TurnOnDate;               // HOOK-UP B/G 的 TURN ON 日 (NG 施作期間 Turn on 用)
     public DateTime? ApplyDate, InspectDate;   // 申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)
     public string InspectSource = "HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)";
@@ -543,7 +544,7 @@ static class ControlTable
         foreach (var sh in sheets.OrderBy(s => N(s).Contains("裝機") ? 0 : 1))
         {
             var head = new List<KeyValuePair<int, Dictionary<int, string>>>();
-            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1, bgTurnCol = -1;
+            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1, bgTurnCol = -1, sgTurnCol = -1;
             ControlResult found = null;
             foreach (var row in x.Rows(sh))
             {
@@ -551,7 +552,7 @@ static class ControlTable
                 {
                     head.Add(row);
                     foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; }
-                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol, ref bgTurnCol); }
+                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol, ref bgTurnCol, ref sgTurnCol); }
                     if (row.Key > 15) break;
                     continue;
                 }
@@ -564,6 +565,7 @@ static class ControlTable
                 string dv;
                 if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.ApplyDate = ToDate(dv);
                 if (bgTurnCol >= 0 && row.Value.TryGetValue(bgTurnCol, out dv)) r.TurnOnDate = ToDate(dv);
+                if (sgTurnCol >= 0 && row.Value.TryGetValue(sgTurnCol, out dv)) r.SgTurnOnDate = ToDate(dv);
                 if (mainCol >= 0) { if (row.Value.TryGetValue(mainCol, out dv)) r.InspectDate = ToDate(dv); }
                 // 美光FSR：會勘日期看 HOOK-UP B/G 的會勘日
                 else { r.InspectSource = "HOOK-UP B/G 會勘日"; if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.InspectDate = ToDate(dv); }
@@ -577,7 +579,7 @@ static class ControlTable
     }
 
     // 依群組標題 (第 2 列) 找各群組底下表頭含「會勘日」的欄
-    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int main, ref int bg, ref int bgTurn)
+    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int main, ref int bg, ref int bgTurn, ref int sgTurn)
     {
         foreach (var hr in head)
         {
@@ -594,6 +596,8 @@ static class ControlTable
                     bg = col;
                     bgTurn = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("TURNON")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
                 }
+                else if (g.Contains("HOOK-UPS/G") || g == "HOOKUPS/G")
+                    sgTurn = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("TURNON")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
             }
             return;
         }
@@ -608,6 +612,7 @@ class Layout
     public string Gas, Take, An2, Heat, Comp, Loc, Material, Floor, Size;
     public string[] HeatDetail = new string[0], GradeGNA = new string[0];
     public Dictionary<string, string> Fixed = new Dictionary<string, string>();   // 每列固定填的值 (欄 → 內容)
+    public string PressBlank, FlowBlank;   // 設備需求 壓力 / 流量：數字填進範本的 ____ 空格 (BG)
     public Func<string, string, string, string> LocText;
 
     public static Layout For(string kind)
@@ -620,6 +625,7 @@ class Layout
                     Kind = "BG", FirstRow = 14, TemplateLastRow = 25,
                     Project = "E3", Apply = "AM3", Inspect = "AC4", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4", "U8", "U9" },
                     Gas = "A", Material = "D", Take = "J", An2 = "M", Loc = "U", GradeGNA = new[] { "O", "S" },
+                    PressBlank = "X", FlowBlank = "AC", Size = "AG",
                     LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
                 };
             case "NG":   // MTF FA - TI Natural Gas Hook up Checklist
@@ -648,7 +654,7 @@ class Layout
                 {
                     Kind = "SG", FirstRow = 14, TemplateLastRow = 26,
                     Project = "E3", Apply = "AN3", Inspect = "AD4", Tool = "E5", ToExt = "AN5",
-                    Gas = "A", Take = "D", An2 = "J", Heat = "T", HeatDetail = new[] { "V", "W", "X" }, Comp = "Y", Loc = "AB",
+                    Gas = "A", Take = "D", An2 = "J", Heat = "T", HeatDetail = new[] { "V", "W", "X" }, Comp = "Y", Loc = "AB", PressBlank = "AE", FlowBlank = "AE",
                     LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
                 };
         }
@@ -682,7 +688,7 @@ class ChecklistData
     public string Project, Tool, ToExt, An2Source, Column = "";
     public string GasTitle = "Special Gas";   // Title 頁標題：Special Gas / Bulk Gas / Natural Gas
     public string Kind = "SG";                // SG / BG / NG：決定用哪種表單的欄位位置
-    public DateTime? ApplyDate, InspectDate, TurnOnDate;
+    public DateTime? ApplyDate, InspectDate, TurnOnDate, SgTurnOnDate;
     public List<GasLine> Lines = new List<GasLine>();
 }
 
@@ -729,6 +735,13 @@ static class ChecklistWriter
             SetStr(sd, L.Tool, data.Tool);
             if (L.ToExt != null) SetStr(sd, L.ToExt, data.ToExt ?? "");
             foreach (var c in L.ClearHeader) SetStr(sd, c, "");
+            if (data.Kind == "BG")
+            {
+                // 工程起訖日 = PRE HOOK UP 日 ~ TURN ON 日；Turn on 日期 = HOOK-UP B/G TURN ON
+                if (data.ApplyDate != null)
+                    SetStr(sd, "E4", data.ApplyDate.Value.ToString("yyyy/MM/dd") + " ~ " + (data.TurnOnDate == null ? "" : data.TurnOnDate.Value.ToString("yyyy/MM/dd")));
+                if (data.TurnOnDate != null) SetDate(sd, "AM4", data.TurnOnDate);
+            }
 
             string an2Style = L.An2 != null ? StyleOf(sd, L.An2 + L.FirstRow) : null;
             for (int i = 0; i < cap; i++)
@@ -754,7 +767,7 @@ static class ChecklistWriter
                 if (L.Loc != null) SetStr(sd, L.Loc + r, L.LocText(g.Floor, data.Column ?? "", data.Tool));
                 foreach (var fx in L.Fixed) SetStr(sd, fx.Key + r, fx.Value);
             }
-            if (data.Kind == "NG" || data.Kind == "BA") StepFill.Apply(z, sd, data, log);
+            StepFill.Apply(z, sd, data, L, log);
             entry.Delete();
             var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
             using (var s = ne.Open())
@@ -798,6 +811,32 @@ static class ChecklistWriter
     {
         return string.Join(" ", range.Split(' ').Select(part => string.Join(":", part.Split(':').Select(x => ShiftRef(x, after, n)))));
     }
+    // 公式文字裡本工作表的 A1 參照 (不含「其他表!」、不在引號內) 列號 > after 的加 n
+    static readonly Regex rxFormulaRef = new Regex(@"(""[^""]*"")|('[^']*'!|\b[A-Za-z_][\w.]*!)?(\$?[A-Z]{1,3}\$?)(\d+)(?![\w(])");
+    static string ShiftFormula(string f, int after, int n)
+    {
+        return rxFormulaRef.Replace(f, m =>
+        {
+            if (m.Groups[1].Success || m.Groups[2].Success) return m.Value;   // 字串或其他工作表
+            int row = int.Parse(m.Groups[4].Value);
+            return m.Groups[3].Value + (row > after ? row + n : row);
+        });
+    }
+    // 移除 calcChain (公式位置變了，讓 Excel 開檔時自己重建)
+    static void RemoveCalcChain(ZipArchive z)
+    {
+        var e = z.GetEntry("xl/calcChain.xml"); if (e == null) return;
+        e.Delete();
+        foreach (var name in new[] { "[Content_Types].xml", "xl/_rels/workbook.xml.rels" })
+        {
+            var en = z.GetEntry(name); if (en == null) continue;
+            XDocument d; using (var st = en.Open()) d = XDocument.Load(st);
+            d.Root.Elements().Where(x => ((string)x.Attribute("PartName") ?? (string)x.Attribute("Target") ?? "").EndsWith("calcChain.xml")).Remove();
+            en.Delete();
+            var ne = z.CreateEntry(name, CompressionLevel.Optimal);
+            using (var st = ne.Open()) d.Save(st);
+        }
+    }
     static void InsertRows(ZipArchive z, string sheetPath, XDocument xd, int after, int n)
     {
         var root = xd.Root; var sd = root.Element(X("sheetData"));
@@ -809,6 +848,13 @@ static class ChecklistWriter
             r.SetAttributeValue("r", rn + n);
             foreach (var c in r.Elements(X("c"))) c.SetAttributeValue("r", ShiftRef((string)c.Attribute("r"), after, n));
         }
+        // 1b. 公式：本表內的列參照、共用公式範圍一起往下移 (不然 Excel 會說檔案損毀要修復)
+        foreach (var f in sd.Descendants(X("f")))
+        {
+            var ra = f.Attribute("ref"); if (ra != null) ra.Value = ShiftRange(ra.Value, after, n);
+            if (!string.IsNullOrEmpty(f.Value)) f.Value = ShiftFormula(f.Value, after, n);
+        }
+        RemoveCalcChain(z);
         // 2. 合併儲存格
         var mcs = root.Element(X("mergeCells"));
         var tplMerges = new List<string>();
@@ -901,6 +947,8 @@ static class ChecklistWriter
         return L.TemplateLastRow;
     }
     // 某一列每個有值的儲存格 (欄位參照 → 文字)
+    // 從「7 kg/cm2」「1458 LPM」取出數字部分
+    public static string Num(string s) { return Regex.Match(s ?? "", @"\d+(\.\d+)?(\s*[~\-]\s*\d+(\.\d+)?)?").Value; }
     static Dictionary<string, string> RowValues(ZipArchive z, XElement sd, int row)
     {
         var res = new Dictionary<string, string>();

@@ -20,20 +20,20 @@ static class StepFill
     static readonly string[] RprOrder = { "rFont", "charset", "family", "b", "i", "strike", "outline", "shadow", "condense", "extend", "color", "sz", "u", "vertAlign", "scheme" };
 
     // 依空格前後文字決定要填什麼；null = 不填
-    static string Decide(string before, string after, int row, int[] sky)
+    static string Decide(string before, string after, bool sky)
     {
         string b = before.Split('\n').Last(), a = after.Split('\n').First();
         if (b.Contains("Brand") || b.Contains("焊機廠牌")) return "Swagelok";
         if (b.Contains("簽名") && !b.Contains("確認人員")) return null;
-        if (b.Contains("序號") || b.Contains("EMO數量") || b.Contains("保壓測試") || b.Contains("Pressure")) return null;
-        if (a.StartsWith("(執行") || a.StartsWith("(開始") || a.StartsWith("(結束")) return null;
+        if (b.Contains("序號") || b.Contains("EMO數量")) return null;
+        if (a.StartsWith("(執行") || a.StartsWith("(開始") || a.StartsWith("(結束") || a.StartsWith("(數值")) return null;
         // 高空作業車 (動線規範 / 指揮者動作說明 / 人員作業位置說明) 全部 NA
-        if (sky.Contains(row)) return (a.Contains("(Y/") || b.Contains("確認人員") || b.Contains("確認日期")) ? "NA" : null;
-        if (b.Contains("QC是否改正") || b.Contains("改正日期") || b.Contains("改善完成日期")) return "NA";
+        if (sky) return (Regex.IsMatch(a, @"^\s*\(?\s*Y\s*/") || b.Contains("確認人員") || b.Contains("確認日期")) ? "NA" : null;
+        if (b.Contains("是否改正") || b.Contains("Correction or not") || b.Contains("改正日期") || b.Contains("改善完成日期") || b.TrimEnd().EndsWith("Date")) return "NA";
         if (b.Contains("SIPP")) return "NA";
-        if (Regex.IsMatch(b, "(錶頭干涉|機台干涉|閥件|危險/脆弱管路)")) return "NA";
+        if (Regex.IsMatch(b, "(錶頭干涉|機台干涉|閥件[(（]圖面|危險/脆弱管路|消防灑水設備)")) return "NA";
         if (b.Contains("開孔申請單") || b.Contains("防火田塞") || b.Contains("防火填塞")) return "NA";
-        if (a.TrimStart().StartsWith("(Y/") || a.StartsWith("Y/N")) return "Y";
+        if (Regex.IsMatch(a, @"^\s*\(?\s*Y\s*/")) return "Y";
         return null;
     }
 
@@ -41,7 +41,7 @@ static class StepFill
     public const string MainContractor = "錸恩帕斯";
     class Run { public XElement RPr; public string Text; }
 
-    public static void Apply(ZipArchive z, XElement sd, ChecklistData data, Action<string> log)
+    public static void Apply(ZipArchive z, XElement sd, ChecklistData data, Layout L, Action<string> log)
     {
         var sstE = z.GetEntry("xl/sharedStrings.xml");
         var sis = new List<XElement>();
@@ -65,70 +65,112 @@ static class StepFill
         Func<string, int> findRow = key => cells.Where(c => text(c).Contains(key)).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
         Func<string, int> findStepRow = key => cells.Where(c => colOf((string)c.Attribute("r")) == "C" && text(c).Contains(key)).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
 
-        int turnRow = findRow("Turn on executing"), hookRow = findRow("Hook up executing"), testRow = findStepRow("管路測試");
         string K = data.Kind;
+        // 設備需求 壓力 / 流量：依單線圖填數字 (淺灰小字)
+        if (L.PressBlank != null || L.FlowBlank != null)
+            for (int i = 0; i < data.Lines.Count; i++)
+            {
+                var g = data.Lines[i]; int r = L.FirstRow + i;
+                foreach (var col in new[] { L.PressBlank, L.FlowBlank }.Where(x => x != null).Distinct())
+                {
+                    var c = cells.FirstOrDefault(x => (string)x.Attribute("r") == col + r);
+                    if (c == null) continue;
+                    FillCell(c, sis, fonts, xfs, (b, a) =>
+                    {
+                        bool flow = b.Contains("Flow") || b.Contains("流量");
+                        if (flow) return col == L.FlowBlank ? ChecklistWriter.Num(g.Flow) : null;
+                        return (b.Contains("Pressure") || b.Contains("壓力")) && col == L.PressBlank ? ChecklistWriter.Num(g.Pressure) : null;
+                    });
+                }
+            }
+        // SG 工程名稱置中
+        if (K == "SG" && L.Project != null)
+        {
+            var pc = cells.FirstOrDefault(x => (string)x.Attribute("r") == L.Project);
+            if (pc != null) pc.SetAttributeValue("s", CenterStyle(xfs, (string)pc.Attribute("s") ?? "0"));
+        }
+        DateTime? turnOn = K == "SG" ? data.SgTurnOnDate : data.TurnOnDate;
+        bool hasHeat = data.Lines.Any(l => l.Heating == "Y");
+        int turnRow = findRow("Turn on executing"), hookRow = findRow("Hook up executing"), otherRow = -1;
         if (turnRow < 0) { log("⚠ " + K + " 步驟說明：找不到 Turn on executing 列，略過自動填 Y/NA"); return; }
         if (hookRow < 0) hookRow = turnRow;   // BA 沒有 Hook up executing 段：Turn on 以前都算 Pre hook up
-        // 管路測試起連續的 品質/Quality/SWAGELOK 列 = 保壓相關，檢點日期不填
-        var testRows = new HashSet<int>();
-        if (testRow > 0)
-        {
-            var stepName = cells.Where(c => colOf((string)c.Attribute("r")) == "C").ToDictionary(c => rowOf((string)c.Attribute("r")), c => text(c));
-            testRows.Add(testRow);
-            for (int r = testRow + 1; r < turnRow; r++)
-            {
-                string n; if (!stepName.TryGetValue(r, out n) || n.Trim() == "") continue;
-                if (n.Contains("品質") || n.Contains("Quality") || n.ToUpperInvariant().Contains("SWAGELOK")) testRows.Add(r); else break;
-            }
-        }
-        var sky = cells.Where(c => colOf((string)c.Attribute("r")) == "C" && text(c).Contains("高空作業車")).Select(c => rowOf((string)c.Attribute("r"))).ToArray();
+        otherRow = cells.Where(c => text(c).Contains("其他 Other") && rowOf((string)c.Attribute("r")) > turnRow).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(int.MaxValue).First();
+        var hdr = cells.FirstOrDefault(c => text(c).Contains("Check Date"));
+        var stepHdr = cells.FirstOrDefault(c => text(c).Contains("Step Description"));
+        if (hdr == null || stepHdr == null) { log("⚠ " + K + " 步驟說明：找不到 步驟說明 / 檢點日期 欄，略過"); return; }
+        string dcol = colOf((string)hdr.Attribute("r")); int hdrRow = rowOf((string)hdr.Attribute("r"));
+        int c1 = XlsxReader.ColIndex((string)stepHdr.Attribute("r")), c2 = XlsxReader.ColIndex((string)hdr.Attribute("r"));
+        var stepName = new Dictionary<int, string>();
+        foreach (var c in cells.Where(c => colOf((string)c.Attribute("r")) == "C")) stepName[rowOf((string)c.Attribute("r"))] = text(c);
+        Func<int, string> nameOf = r => { string n; return stepName.TryGetValue(r, out n) ? n : ""; };
+        Func<int, bool> sky = r => nameOf(r).Contains("高空作業車");
+        Func<int, bool> heatRow = r => K == "SG" && (nameOf(r).Contains("加熱帶") || nameOf(r).Contains("N2 purge"));
+        // Y/NA 填到哪：BG 連 Turn on 段也填 (到「其他 Other」前)，其他種類只填到 Turn on 前
+        int fillEnd = K == "BG" ? otherRow : turnRow;
 
         int nY = 0, nNA = 0;
-        // 1) 步驟說明 (P、W 欄)，Turn on 以前
+        // 1) 步驟說明 (步驟說明欄 ~ 檢點日期欄之間)
         foreach (var c in cells)
         {
-            string r = (string)c.Attribute("r"); string col = colOf(r); int row = rowOf(r);
-            if ((col != "P" && col != "W") || row <= 20 || row >= turnRow) continue;
-            int cnt = FillCell(c, sis, fonts, xfs, (b, a) => Decide(b, a, row, sky));
+            string r = (string)c.Attribute("r"); int ci = XlsxReader.ColIndex(r); int row = rowOf(r);
+            if (ci < c1 || ci >= c2 || row <= hdrRow || row >= fillEnd || heatRow(row)) continue;
+            bool sk = sky(row);
+            int cnt = FillCell(c, sis, fonts, xfs, (b, a) => Decide(b, a, sk));
             if (cnt > 0) { string t = text(c); nY += Regex.Matches(t, @"_Y_").Count; nNA += Regex.Matches(t, @"_NA_").Count; }
         }
         // 2) 施作期間：Pre hook up / Hook up / Turn on 日期
         Func<DateTime?, string> f = d => d == null ? null : d.Value.ToString("MM/dd");   // 施作期間、檢點日期不寫年
-        var period = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("Pre hook up") && t.Contains("Turn on") && t.Contains("___"); });
+        var period = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("Pre hook up") && t.Contains("___"); });
         if (period != null)
             FillCell(period, sis, fonts, xfs, (b, a) =>
             {
-                string l = b.Split('\n').Last();
-                if (l.Contains("Pre hook up")) return f(data.ApplyDate);
-                if (l.Contains("Hook up")) return f(data.InspectDate);
-                if (l.Contains("Turn on")) return f(data.TurnOnDate);
+                string l = b.Split('\n').Last().ToLowerInvariant();
+                if (l.Contains("pre hook up")) return f(data.ApplyDate);
+                if (l.Contains("hook up")) return f(data.InspectDate);
+                if (l.Contains("turn on")) return f(turnOn);
                 return null;
             });
         // 施作廠商：主承攬商 = 錸恩帕斯 (一般黑字)
         var vendor = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("主承攬商") && t.Contains("___"); });
         if (vendor != null)
             FillCell(vendor, sis, fonts, xfs, (b, a) => b.Split('\n').Last().Contains("主承攬商") ? Plain + MainContractor : null);
-        // 3) 檢點日期 Check Date：Hook up executing 以前填 PRE HOOK UP 日；以後填 HOOK UP 日；管路測試起 (保壓日期，管控表沒有) 不填
-        var hdr = cells.FirstOrDefault(c => text(c).Contains("Check Date"));
-        int nDate = 0;
-        if (hdr != null)
+
+        // 3) 檢點日期 Check Date
+        //    Pre hook up 段 → PRE HOOK UP 日；Hook up 段 → HOOK UP 日；BG 的 Turn on 段 → TURN ON 日
+        //    每段遇到「管路測試」(BG 另含「品質 Quality」) 起到下一段前 = 保壓日，管控表沒有 → 不填
+        //    SG 沒有加熱帶 → 加熱帶 / N2 purge 各列填「無需求」
+        var testRows = new HashSet<int>();
+        int[] bounds = { hdrRow, hookRow, turnRow, otherRow };
+        for (int si = 0; si < 3; si++)
         {
-            string dcol = colOf((string)hdr.Attribute("r")); int hdrRow = rowOf((string)hdr.Attribute("r"));
-            var grayXf = new Dictionary<string, string>();
-            foreach (var c in cells.Where(c => colOf((string)c.Attribute("r")) == "C").ToList())
+            bool hit = false;
+            for (int r = bounds[si] + 1; r < Math.Min(bounds[si + 1], 100000); r++)
             {
-                int row = rowOf((string)c.Attribute("r"));
-                if (row <= hdrRow || row >= turnRow || row == hookRow || text(c).Trim() == "") continue;
-                DateTime? d = testRows.Contains(row) ? null : row < hookRow ? data.ApplyDate : data.InspectDate;
-                if (d == null) continue;
-                var dc = GetCell(sd, dcol + row);
-                string st = (string)dc.Attribute("s") ?? "0", ns;
-                if (!grayXf.TryGetValue(st, out ns)) grayXf[st] = ns = GrayStyle(fonts, xfs, st);
-                dc.Elements().Remove(); var ta = dc.Attribute("t"); if (ta != null) ta.Remove();
-                dc.SetAttributeValue("s", ns); dc.SetAttributeValue("t", "inlineStr");
-                dc.Add(new XElement(X("is"), new XElement(X("t"), f(d))));
-                nDate++;
+                string n = nameOf(r);
+                if (n.Contains("管路測試") || (K == "BG" && (n.Contains("品質") || n.Contains("Quality")))) hit = true;
+                if (hit) testRows.Add(r);
             }
+        }
+        int nDate = 0, nNone = 0;
+        var grayXf = new Dictionary<string, string>();
+        foreach (var kv in stepName.OrderBy(k => k.Key))
+        {
+            int row = kv.Key;
+            if (row <= hdrRow || row >= otherRow || row == hookRow || row == turnRow || kv.Value.Trim() == "") continue;
+            string val;
+            if (heatRow(row)) { if (hasHeat) continue; val = "無需求"; nNone++; }
+            else
+            {
+                DateTime? d = testRows.Contains(row) ? null : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
+                if (d == null) continue;
+                val = f(d); nDate++;
+            }
+            var dc = GetCell(sd, dcol + row);
+            string st = (string)dc.Attribute("s") ?? "0", ns;
+            if (!grayXf.TryGetValue(st, out ns)) grayXf[st] = ns = GrayStyle(fonts, xfs, st);
+            dc.Elements().Remove(); var ta = dc.Attribute("t"); if (ta != null) ta.Remove();
+            dc.SetAttributeValue("s", ns); dc.SetAttributeValue("t", "inlineStr");
+            dc.Add(new XElement(X("is"), new XElement(X("t"), val)));
         }
         // 樣式有新增 → 寫回 styles.xml
         fonts.SetAttributeValue("count", fonts.Elements(X("font")).Count());
@@ -136,8 +178,8 @@ static class StepFill
         stE.Delete();
         var ne = z.CreateEntry("xl/styles.xml", CompressionLevel.Optimal);
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
-        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (管路測試起的保壓日期不填)");
-        if (data.TurnOnDate == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
+        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (保壓日不填)" + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
+        if (turnOn == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
     }
 
     static XElement GetCell(XElement sd, string refName)
@@ -159,6 +201,20 @@ static class StepFill
         var n2 = new XElement(X("c"), new XAttribute("r", refName)); row.Add(n2); return n2;
     }
 
+    // 複製儲存格樣式，水平置中
+    static string CenterStyle(XElement xfs, string style)
+    {
+        var xfList = xfs.Elements(X("xf")).ToList();
+        int si; int.TryParse(style, out si); if (si >= xfList.Count) si = 0;
+        var xf = new XElement(xfList[si]);
+        var al = xf.Element(X("alignment"));
+        if (al == null) { al = new XElement(X("alignment")); xf.Add(al); }
+        al.SetAttributeValue("horizontal", "center"); al.SetAttributeValue("vertical", "center");
+        xf.SetAttributeValue("applyAlignment", 1);
+        xfs.Add(xf);
+        return (xfs.Elements(X("xf")).Count() - 1).ToString();
+    }
+
     // 複製儲存格樣式，字改淺灰
     static string GrayStyle(XElement fonts, XElement xfs, string style)
     {
@@ -174,6 +230,11 @@ static class StepFill
         fonts.Add(font);
         xf.SetAttributeValue("fontId", fonts.Elements(X("font")).Count() - 1);
         xf.SetAttributeValue("applyFont", 1);
+        // 檢點日期置中
+        var al = xf.Element(X("alignment"));
+        if (al == null) { al = new XElement(X("alignment")); xf.Add(al); }
+        al.SetAttributeValue("horizontal", "center"); al.SetAttributeValue("vertical", "center");
+        xf.SetAttributeValue("applyAlignment", 1);
         xfs.Add(xf);
         return (xfs.Elements(X("xf")).Count() - 1).ToString();
     }

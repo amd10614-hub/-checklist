@@ -61,7 +61,7 @@
 | 設備負責人/分機 (AN5) | 手動輸入 |
 | 氣體名稱 Gas Type (A) | 單線圖左側氣源名稱（紅框）；BG 圖「Local Supply」以下不填 |
 | VMB stick Take-off No. (D) | 氣源下方的 port 點編號（藍框），無則 NA |
-| AN2 source (J) | SG = 24HR、BG = 2HR |
+| AN2 source (J) | SG = 4HR、BG = 2HR |
 | 加熱帶需求 (T) | `SG_氣體工法` 為「4m + 加熱」或「Coil tube + 加熱」（或圖面管材註明加熱）→ Y，其餘 NA |
 | 加熱帶溫度/電流/阻值 (V/W/X) | 加熱帶 NA 時填 NA |
 | Component (Y) | 單線圖右側 POU 下方名稱（黃底），去除括號說明 |
