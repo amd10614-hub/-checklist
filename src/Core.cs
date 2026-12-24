@@ -42,6 +42,16 @@ class DrawingInfo
 
 static class DrawingParser
 {
+    // 圖面常把氯的小寫 l 打成大寫 I：CI2→Cl2、SiCI4→SiCl4、BCI3→BCl3、HCI→HCl
+    public static string FixGasName(string g)
+    {
+        return Regex.Replace(g ?? "", @"CI(?=\d|$|[^a-z])", "Cl");
+    }
+    // 目的地編號少一個 -：CH02-SG04 → CH02-SG-04
+    public static string FixDest(string d)
+    {
+        return Regex.Replace(d ?? "", @"\b([A-Za-z0-9]+-[A-Za-z]+)(\d+[A-Za-z]?)\b", "$1-$2");
+    }
     // 目的地編號 (例 MF01-EXH-01：TPOC-Port-序號) 的 Port 段是 EXH，且 TPOC 是 MF / Mainframe
     public static bool IsMainframeExhaust(string destId, string component)
     {
@@ -182,7 +192,7 @@ static class DrawingParser
             foreach (var d in dests)
             {
                 var gl = new GasLine();
-                string id = rxDest.Match(d.T).Groups[1].Value; gl.Dest = d.T;
+                string id = FixDest(rxDest.Match(d.T).Groups[1].Value); gl.Dest = FixDest(d.T);
                 var szm = Regex.Match(d.T, @"^\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|A|''|inch|nch|in)?)", RegexOptions.IgnoreCase); if (szm.Success) gl.Size = Regex.Replace(szm.Groups[1].Value.Replace("”", "\"").Replace("″", "\"").Replace("''", "\""), @"\s*(inch|nch|in)$", "\"", RegexOptions.IgnoreCase).Trim();
                 if (id.ToUpperInvariant().Contains("-SG-")) sgHits++; if (id.ToUpperInvariant().Contains("-BG-")) bgHits++;
                 // component: 目的地正下方
@@ -196,6 +206,7 @@ static class DrawingParser
                 {
                     gl.Source = src.T;
                     var sm = rxSrc.Match(src.T); gl.Gas = sm.Success ? sm.Groups[1].Value.Trim() : src.T.Trim();
+                    gl.Gas = FixGasName(gl.Gas);
                     var tk = ch.Where(c => c.Y > src.Y + 0.3 * src.S && c.Y < src.Y + 2.4 * src.S && XOverlap(c, src, 2 * src.S)
                                         && IsTakeOff(c.T))
                                .OrderBy(c => c.Y).FirstOrDefault();
