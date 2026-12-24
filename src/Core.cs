@@ -259,6 +259,9 @@ static class DrawingParser
                 }
             }
         }
+        // 氣源是 GAS BOX (Take-off 例 GB01-LDS-02) 的管線先不填 (TODO：填法待確認)
+        int gb = info.Lines.RemoveAll(l => Regex.IsMatch(l.TakeOff ?? "", @"^GB\d+-", RegexOptions.IgnoreCase));
+        if (gb > 0) info.Notes.Add("氣源是 Gas Box 的管線 " + gb + " 條先不填 (例 " + "GB01-LDS-0x" + ")");
         if (sgHits > bgHits || (sgHits == bgHits && (hasLoc || hasSpecial))) info.Kind = "SG";
         else if (bgHits > sgHits || hasEq) info.Kind = "BG";
         else info.Kind = "SG";

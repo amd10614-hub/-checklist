@@ -1,4 +1,3 @@
-6.3
+6.4
 Checklist填表工具.exe
-單線圖：氣體名稱 CI2 / SiCI4 / BCI3 / HCI 自動改成 Cl2 / SiCl4 / BCl3 / HCl
-單線圖：目的地少一個 - (例 CH02-SG04) 自動補成 CH02-SG-04
+單線圖：氣源是 Gas Box (Take-off 例 GB01-LDS-02) 的管線先不填，紀錄會顯示略過幾條
