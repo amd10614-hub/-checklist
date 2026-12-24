@@ -151,6 +151,27 @@ static class StepFill
                 if (hit) testRows.Add(r);
             }
         }
+        // 第二次保壓日 (保壓日期 + 1 天)：SG / NG / BA 從「保壓測試」那個步驟開始，同一段之後的列都算第二天；BG 只有一次
+        var day2 = new HashSet<int>();
+        if (K != "BG")
+        {
+            var stepText = new Dictionary<int, string>();
+            foreach (var c in cells)
+            {
+                string rf = (string)c.Attribute("r"); int ci = XlsxReader.ColIndex(rf);
+                if (ci < c1 || ci >= c2) continue;
+                int rn = rowOf(rf); string old; stepText.TryGetValue(rn, out old); stepText[rn] = old + text(c);
+            }
+            int prev = -1; bool on = false;
+            foreach (int r in testRows.OrderBy(x => x))
+            {
+                if (r != prev + 1 && prev >= 0 && !on) { }   // 新的一段
+                string t; stepText.TryGetValue(r, out t);
+                if (!on && t != null && t.Contains("保壓測試") && !nameOf(r).Contains("管路測試")) on = true;
+                if (on) day2.Add(r);
+                prev = r;
+            }
+        }
         int nDate = 0, nNone = 0;
         var grayXf = new Dictionary<string, string>();
         foreach (var kv in stepName.OrderBy(k => k.Key))
@@ -161,7 +182,7 @@ static class StepFill
             if (heatRow(row)) { if (hasHeat) continue; val = "無需求"; nNone++; }
             else
             {
-                DateTime? d = testRows.Contains(row) ? data.PressureDate : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
+                DateTime? d = testRows.Contains(row) ? (day2.Contains(row) && data.PressureDate != null ? data.PressureDate.Value.AddDays(1) : data.PressureDate) : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
                 if (d == null) continue;
                 val = f(d); nDate++;
             }
