@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("6.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.6.0.0")]
 
 static class Program
 {
-    public const string Version = "6.5";
+    public const string Version = "6.6";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -418,7 +418,7 @@ class MainForm : Form
         fl.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
-        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText();
+        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText(Ui.Yellow1);
         tbAn2 = new RoundText { Text = "4HR" };
         tbTo = new RoundText(Ui.Yellow1);
         tbApply.Box.ForeColor = tbInspect.Box.ForeColor = tbPress.Box.ForeColor = Ui.Ink;
