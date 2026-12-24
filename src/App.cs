@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.5.0.0")]
 
 static class Program
 {
-    public const string Version = "4.4";
+    public const string Version = "4.5";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -38,6 +38,14 @@ static class Program
         MethodTable.LoadBuiltin();
         var di = DrawingParser.Parse(a[1]);
         var data = Engine.Build(di, a.Length > 3 ? a[3] : null, a.Length > 5 ? a[5] : "", Console.WriteLine);
+        // 範本是 NG / BA → 只留該類氣體 (測試 BG 圖拆出的 NG/BA 表)
+        string tk;
+        string kk = Master.KindOfFile(a[2], out tk);
+        if (kk == "NG" || kk == "BA")
+        {
+            data.Lines = data.Lines.Where(l => kk == "NG" ? Engine.IsNG(l.Gas) : Engine.IsBA(l.Gas)).ToList();
+            data.Kind = kk; data.GasTitle = Engine.GasTitle(kk); data.Project = Engine.ProjectName(data.Tool, kk);
+        }
         ChecklistWriter.Write(a[2], a[4], data, Console.WriteLine);
         Console.WriteLine("OK -> " + a[4]);
         return 0;

@@ -1,3 +1,4 @@
-4.4
+4.5
 Checklist填表工具.exe
-更新完成後會跳出「這版更新了什麼」
+NG：Component 固定填 Abatement-Main
+NG：TMS 流量/壓力需求固定填 壓力 1 kg/cm2、流量 50 LPM

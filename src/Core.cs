@@ -601,6 +601,7 @@ class Layout
     public string Project, Apply, Inspect, Tool, ToExt; public string[] ClearHeader = new string[0];
     public string Gas, Take, An2, Heat, Comp, Loc, Material, Floor, Size;
     public string[] HeatDetail = new string[0], GradeGNA = new string[0];
+    public Dictionary<string, string> Fixed = new Dictionary<string, string>();   // 每列固定填的值 (欄 → 內容)
     public Func<string, string, string, string> LocText;
 
     public static Layout For(string kind)
@@ -617,13 +618,20 @@ class Layout
                 };
             case "NG":   // MTF FA - TI Natural Gas Hook up Checklist
             case "BA":   // MTF FA - TI Breathe Air Hook up Checklist (版面與 NG 相同)
-                return new Layout
+                var lay = new Layout
                 {
                     Kind = kind, FirstRow = 12, TemplateLastRow = 16,
                     Project = "F3", Apply = "AL3", Inspect = null, Tool = "F4", ToExt = null,
                     Gas = "B", Take = "E", Loc = "I", Material = "K", Comp = "Q", Floor = "U", Size = "W",
                     LocText = (f, col, tool) => "樓層: " + f + "\n柱位: " + col + "\n機台碼: " + tool
                 };
+                if (kind == "NG")
+                {
+                    // NG 固定值：Component = Abatement-Main；TMS 流量/壓力需求 (Z) = 壓力 1 kg/cm2、流量 50 LPM
+                    lay.Fixed["Q"] = "Abatement-Main";
+                    lay.Fixed["Z"] = "\n壓力:_____1_____kg/cm2\n\n流量:____50____LPM";
+                }
+                return lay;
             default:     // MTF FA - TI Special Gas Hook up Checklist
                 return new Layout
                 {
@@ -733,6 +741,7 @@ static class ChecklistWriter
                 if (L.Size != null) SetStr(sd, L.Size + r, g.Size);
                 if (Layout.IsGradeG(g.Gas)) foreach (var nc in L.GradeGNA) SetStr(sd, nc + r, "NA");
                 if (L.Loc != null) SetStr(sd, L.Loc + r, L.LocText(g.Floor, data.Column ?? "", data.Tool));
+                foreach (var fx in L.Fixed) SetStr(sd, fx.Key + r, fx.Value);
             }
             entry.Delete();
             var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
