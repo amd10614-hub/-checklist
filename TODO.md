@@ -26,3 +26,6 @@
 
 ## 單線圖辨識
 - [x] 開 TEE 的單線圖辨識有問題 → v6.2 已修 (範例 ASC3NB0200-SG)
+- [ ] 氣源是 GAS BOX 的管線 (例 ASC3NB0200 第 5 頁：SiCl4 從 GB01-LDS-01 / GB01-LDS-02「Gas Box」接到各 Chamber 的 CHxx-LDS-01)
+  - 目前做法：當一般氣源處理，Take-off 填 GB01-LDS-0x，同一個 Gas Box 只填第一行 → Checklist 只有 2 列
+  - 待確認：這種要怎麼填 (每個 Chamber 各一列？Take-off 填什麼？要不要算進 SG Checklist？)
