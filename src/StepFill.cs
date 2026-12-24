@@ -37,6 +37,8 @@ static class StepFill
         return null;
     }
 
+    const string Plain = "\u0001";
+    public const string MainContractor = "錸恩帕斯";
     class Run { public XElement RPr; public string Text; }
 
     public static void Apply(ZipArchive z, XElement sd, ChecklistData data, Action<string> log)
@@ -88,6 +90,10 @@ static class StepFill
                 if (l.Contains("Turn on")) return f(data.TurnOnDate);
                 return null;
             });
+        // 施作廠商：主承攬商 = 錸恩帕斯 (一般黑字)
+        var vendor = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("主承攬商") && t.Contains("___"); });
+        if (vendor != null)
+            FillCell(vendor, sis, fonts, xfs, (b, a) => b.Split('\n').Last().Contains("主承攬商") ? Plain + MainContractor : null);
         // 3) 檢點日期 Check Date：Hook up executing 以前填 PRE HOOK UP 日；以後填 HOOK UP 日；管路測試起 (保壓日期，管控表沒有) 不填
         var hdr = cells.FirstOrDefault(c => text(c).Contains("Check Date"));
         int nDate = 0;
@@ -188,11 +194,14 @@ static class StepFill
         foreach (var fl in fills)
         {
             outc.AddRange(chars.Skip(pos).Take(fl.Item1 - pos));
-            var rp = chars[fl.Item1].Key; var gray = GrayRpr(rp);
-            int L = fl.Item2 - fl.Item1, pad = Math.Max(1, (L - fl.Item3.Length) / 2);
+            var rp = chars[fl.Item1].Key;
+            bool plain = fl.Item3.StartsWith(Plain);   // 開頭是 Plain 記號 → 用原本字型 (黑字)
+            string val = plain ? fl.Item3.Substring(Plain.Length) : fl.Item3;
+            var gray = plain ? rp : GrayRpr(rp);
+            int L = fl.Item2 - fl.Item1, pad = Math.Max(1, (L - val.Length) / 2);
             for (int i = 0; i < pad; i++) outc.Add(new KeyValuePair<XElement, char>(rp, '_'));
-            foreach (var ch in fl.Item3) outc.Add(new KeyValuePair<XElement, char>(gray, ch));
-            for (int i = 0; i < Math.Max(1, L - pad - fl.Item3.Length); i++) outc.Add(new KeyValuePair<XElement, char>(rp, '_'));
+            foreach (var ch in val) outc.Add(new KeyValuePair<XElement, char>(gray, ch));
+            for (int i = 0; i < Math.Max(1, L - pad - val.Length); i++) outc.Add(new KeyValuePair<XElement, char>(rp, '_'));
             pos = fl.Item2;
         }
         outc.AddRange(chars.Skip(pos));
