@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("5.8.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("5.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("5.9.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("5.9.0.0")]
 
 static class Program
 {
-    public const string Version = "5.8";
+    public const string Version = "5.9";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -366,10 +366,14 @@ class MainForm : Form
         lnkUpdate = new LinkLabel { Text = "v" + Program.Version + "  ·  檢查更新", AutoSize = true, LinkColor = Ui.Blue2, ActiveLinkColor = Ui.Blue3, LinkBehavior = LinkBehavior.HoverUnderline };
         lnkUpdate.LinkClicked += (s, e) => CheckUpdate(true);
         head.Controls.Add(lnkUpdate);
+        var lnkFeedback = new LinkLabel { Text = "✉ 問題回饋", AutoSize = true, LinkColor = Ui.Green2, ActiveLinkColor = Ui.Green3, LinkBehavior = LinkBehavior.HoverUnderline };
+        lnkFeedback.LinkClicked += (s, e) => ShowFeedback();
+        head.Controls.Add(lnkFeedback);
         head.Layout += (s, e) =>
         {
             sub.Location = new Point(title.Right + S(14), title.Bottom - sub.Height - S(4));
             lnkUpdate.Location = new Point(head.Width - lnkUpdate.Width - S(2), title.Bottom - lnkUpdate.Height - S(4));
+            lnkFeedback.Location = new Point(lnkUpdate.Left - lnkFeedback.Width - S(18), lnkUpdate.Top);
         };
         root.Controls.Add(head, 0, 0);
 
@@ -522,6 +526,44 @@ class MainForm : Form
         var l = new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Sub, Margin = new Padding(0, 0, S(8), 0) };
         c.Dock = DockStyle.Fill; c.Margin = new Padding(0, S(5), S(14), S(5));
         t.Controls.Add(l, col, row); t.Controls.Add(c, col + 1, row);
+    }
+
+    // ---- 問題回饋：整理成 GitHub Issue (標題 [回饋]) 開瀏覽器送出，內容也複製到剪貼簿 ----
+    const string FeedbackUrl = "https://github.com/amd10614-hub/-checklist/issues/new";
+    void ShowFeedback()
+    {
+        using (var f = new Form { Text = "問題回饋", StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(520), S(380)), BackColor = Ui.Bg, Font = Font })
+        {
+            var lb = new Label { Text = "遇到什麼問題 / 想要什麼功能？(寫越具體越好，例：哪台機台、哪一欄填錯)", AutoSize = false, Location = new Point(S(14), S(12)), Size = new Size(S(492), S(36)), ForeColor = Ui.Ink };
+            var tb = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Location = new Point(S(14), S(50)), Size = new Size(S(492), S(200)), AcceptsReturn = true };
+            var ck = new CheckBox { Text = "附上目前畫面資料與紀錄 (機台碼、類型、日期、下方紀錄)", Checked = true, AutoSize = true, Location = new Point(S(14), S(260)), ForeColor = Ui.Sub };
+            var note = new Label { Text = "按「送出」會開啟 GitHub 回饋頁 (需登入 GitHub)，內容已自動填好，再按 Submit new issue 即可。", AutoSize = false, Location = new Point(S(14), S(284)), Size = new Size(S(492), S(48)), ForeColor = Ui.Sub };
+            var ok = new Button { Text = "送出", Location = new Point(S(330), S(340)), Size = new Size(S(84), S(30)), DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "取消", Location = new Point(S(422), S(340)), Size = new Size(S(84), S(30)), DialogResult = DialogResult.Cancel };
+            f.Controls.AddRange(new Control[] { lb, tb, ck, note, ok, cancel });
+            f.AcceptButton = null; f.CancelButton = cancel;
+            if (f.ShowDialog(this) != DialogResult.OK || tb.Text.Trim() == "") return;
+            string first = tb.Text.Trim().Split('\n')[0].Trim();
+            if (first.Length > 40) first = first.Substring(0, 40) + "…";
+            var body = new StringBuilder();
+            body.AppendLine(tb.Text.Trim()).AppendLine();
+            body.AppendLine("---").AppendLine("- 版本：v" + Program.Version);
+            if (ck.Checked)
+            {
+                body.AppendLine("- 類型：" + Kind + "　機台碼：" + tbTool.Text + "　工程名稱：" + tbProject.Text);
+                body.AppendLine("- 申請日期：" + tbApply.Text + "　會勘日期：" + tbInspect.Text + "　保壓日期：" + tbPress.Text);
+                var lines = tbLog.Lines.Where(x => x.Trim() != "").ToArray();
+                body.AppendLine().AppendLine("紀錄 (最後 15 行)：").AppendLine("```");
+                foreach (var l in lines.Skip(Math.Max(0, lines.Length - 15))) body.AppendLine(l);
+                body.AppendLine("```");
+            }
+            string text = body.ToString();
+            try { Clipboard.SetText("[回饋] " + first + "\r\n\r\n" + text); } catch { }
+            string url = FeedbackUrl + "?labels=" + Uri.EscapeDataString("回饋") + "&title=" + Uri.EscapeDataString("[回饋] " + first) + "&body=" + Uri.EscapeDataString(text);
+            if (url.Length > 7000) url = FeedbackUrl + "?title=" + Uri.EscapeDataString("[回饋] " + first) + "&body=" + Uri.EscapeDataString(text.Substring(0, Math.Min(text.Length, 1500)) + "\n…(內容太長，完整內容已複製到剪貼簿，請貼上)");
+            try { System.Diagnostics.Process.Start(url); Log("已開啟 GitHub 回饋頁 (內容也複製到剪貼簿)"); }
+            catch (Exception ex) { MessageBox.Show(this, "無法開啟瀏覽器：" + ex.Message + "\n內容已複製到剪貼簿，請到 " + FeedbackUrl + " 貼上。", Text); }
+        }
     }
 
     void Log(string s) { tbLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + Environment.NewLine); }

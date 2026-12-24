@@ -15,3 +15,7 @@
 ## SG「加熱帶品質 heating jacket Quality」(待補)
 - 機台沒有加熱帶：加熱帶品質 / N2 purge / 加熱帶 TURN ON 各列 → 檢點日期填「無需求」(已做)
 - 機台有加熱帶：需改成「參考附件」的填法 → 等附件
+
+## 使用者回饋
+- 工具右上角「問題回饋」會開 GitHub Issue (標題 [回饋])：https://github.com/amd10614-hub/-checklist/issues
+- 定期把 Issues 整理進這份 TODO
