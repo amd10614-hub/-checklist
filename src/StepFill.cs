@@ -172,6 +172,9 @@ static class StepFill
             dc.SetAttributeValue("s", ns); dc.SetAttributeValue("t", "inlineStr");
             dc.Add(new XElement(X("is"), new XElement(X("t"), val)));
         }
+        // 4) 列印排版：寬度縮到一頁、「使用說明」前分頁 (第 1 頁放管線表)
+        int instrRow = cells.Where(c => text(c).Trim().StartsWith("使用說明")).Select(c => rowOf((string)c.Attribute("r"))).DefaultIfEmpty(-1).First();
+        AdjustPrint(sd.Parent, instrRow);
         // 樣式有新增 → 寫回 styles.xml
         fonts.SetAttributeValue("count", fonts.Elements(X("font")).Count());
         xfs.SetAttributeValue("count", xfs.Elements(X("xf")).Count());
@@ -180,6 +183,41 @@ static class StepFill
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
         log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列 (保壓日不填)" + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
         if (turnOn == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
+    }
+
+    static readonly string[] WsOrder = { "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr", "sheetProtection", "protectedRanges", "scenarios", "autoFilter", "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing" };
+    static void InsertInOrder(XElement ws, XElement e)
+    {
+        int idx = Array.IndexOf(WsOrder, e.Name.LocalName);
+        var after = ws.Elements().LastOrDefault(x => { int i = Array.IndexOf(WsOrder, x.Name.LocalName); return i >= 0 && i < idx; });
+        if (after != null) after.AddAfterSelf(e); else ws.AddFirst(e);
+    }
+    static void AdjustPrint(XElement ws, int instrRow)
+    {
+        // 寬度一頁、高度不限 (列數變多時 Excel 自己往下分頁，不會把欄位切到另一頁)
+        var pr = ws.Element(X("sheetPr"));
+        if (pr == null) { pr = new XElement(X("sheetPr")); ws.AddFirst(pr); }
+        var fit = pr.Element(X("pageSetUpPr"));
+        if (fit == null) { fit = new XElement(X("pageSetUpPr")); var o = pr.Element(X("outlinePr")); if (o != null) o.AddAfterSelf(fit); else pr.Add(fit); }
+        fit.SetAttributeValue("fitToPage", 1);
+        var ps = ws.Element(X("pageSetup"));
+        if (ps == null) { ps = new XElement(X("pageSetup")); InsertInOrder(ws, ps); }
+        ps.SetAttributeValue("fitToWidth", 1); ps.SetAttributeValue("fitToHeight", 0);
+        // 「使用說明」那列之前分頁
+        if (instrRow > 1)
+        {
+            var rb = ws.Element(X("rowBreaks"));
+            if (rb == null) { rb = new XElement(X("rowBreaks")); InsertInOrder(ws, rb); }
+            int id = instrRow - 1;
+            if (!rb.Elements(X("brk")).Any(b => (int?)b.Attribute("id") == id))
+            {
+                var nb = new XElement(X("brk"), new XAttribute("id", id), new XAttribute("max", 16383), new XAttribute("man", 1));
+                var later = rb.Elements(X("brk")).FirstOrDefault(b => ((int?)b.Attribute("id") ?? 0) > id);
+                if (later != null) later.AddBeforeSelf(nb); else rb.Add(nb);
+            }
+            int n = rb.Elements(X("brk")).Count();
+            rb.SetAttributeValue("count", n); rb.SetAttributeValue("manualBreakCount", n);
+        }
     }
 
     static XElement GetCell(XElement sd, string refName)

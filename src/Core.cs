@@ -891,6 +891,14 @@ static class ChecklistWriter
                 }
         }
         if (mcs != null) mcs.SetAttributeValue("count", mcs.Elements(X("mergeCell")).Count());
+        // 3b. 手動分頁點 (列印排版)：插入點以下的分頁一起往下移
+        var rb = root.Element(X("rowBreaks"));
+        if (rb != null)
+            foreach (var brk in rb.Elements(X("brk")))
+            {
+                int id = (int?)brk.Attribute("id") ?? 0;
+                if (id >= after) brk.SetAttributeValue("id", id + n);
+            }
         // 4. dimension / 其他範圍屬性
         var dim = root.Element(X("dimension")); if (dim != null) dim.SetAttributeValue("ref", ShiftRange((string)dim.Attribute("ref"), after, n));
         foreach (var e in root.Descendants().Where(e => e.Name.LocalName == "dataValidation" || e.Name.LocalName == "conditionalFormatting" || e.Name.LocalName == "hyperlink"))
