@@ -197,7 +197,7 @@ static class StepFill
             var rp = chars[fl.Item1].Key;
             bool plain = fl.Item3.StartsWith(Plain);   // 開頭是 Plain 記號 → 用原本字型 (黑字)
             string val = plain ? fl.Item3.Substring(Plain.Length) : fl.Item3;
-            var gray = plain ? rp : GrayRpr(rp);
+            var gray = plain ? UnderRpr(rp) : GrayRpr(rp);   // 填入的字都加底線，原本的底線看起來不中斷
             int L = fl.Item2 - fl.Item1, pad = Math.Max(1, (L - val.Length) / 2);
             for (int i = 0; i < pad; i++) outc.Add(new KeyValuePair<XElement, char>(rp, '_'));
             foreach (var ch in val) outc.Add(new KeyValuePair<XElement, char>(gray, ch));
@@ -243,6 +243,16 @@ static class StepFill
         g.Add(new XElement(X("sz"), new XAttribute("val", Math.Max(6, Math.Round(size * 0.75, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture))));
         g.Add(new XElement(X("u"), new XAttribute("val", "singleAccounting")));
         g = Sort(g); grayCache[rp] = g; return g;
+    }
+    // 原字型 + 會計用單底線 (黑字填入用)
+    static readonly Dictionary<XElement, XElement> underCache = new Dictionary<XElement, XElement>();
+    static XElement UnderRpr(XElement rp)
+    {
+        XElement g; if (underCache.TryGetValue(rp, out g)) return g;
+        g = new XElement(rp);
+        g.Elements().Where(e => e.Name.LocalName == "u").Remove();
+        g.Add(new XElement(X("u"), new XAttribute("val", "singleAccounting")));
+        g = Sort(g); underCache[rp] = g; return g;
     }
     static XElement Sort(XElement r)
     {
