@@ -1,4 +1,5 @@
-4.5
+4.6
 Checklist填表工具.exe
-NG：Component 固定填 Abatement-Main
-NG：TMS 流量/壓力需求固定填 壓力 1 kg/cm2、流量 50 LPM
+NG：步驟說明欄自動填 Y / NA (淺灰小字、會計用底線)，焊機廠牌填 Swagelok
+NG：施作期間填 Pre hook up / Hook up / Turn on 日期 (管控表)
+NG：檢點日期 Hook up 以前填 PRE HOOK UP 日、以後填 HOOK UP 日；保壓相關列不填

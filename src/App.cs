@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("4.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("4.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.6.0.0")]
 
 static class Program
 {
-    public const string Version = "4.5";
+    public const string Version = "4.6";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -90,7 +90,7 @@ static class Engine
             {
                 log(r.Detail);
                 if (!string.IsNullOrEmpty(r.EqId) && r.EqId != d.Tool) { log("機台碼改用管控表 EQ ID：" + r.EqId); d.Tool = r.EqId; }
-                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate;
+                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate; d.TurnOnDate = r.TurnOnDate;
             }
             else log("管控表找不到此機台");
         }
@@ -954,6 +954,7 @@ class MainForm : Form
             Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), Column = tbColumn.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
             ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2)
         };
+        data.TurnOnDate = lastCtl == null ? null : lastCtl.TurnOnDate;
         if (b1 || b2) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
         foreach (DataGridViewRow r in grid.Rows)
         {
@@ -989,7 +990,7 @@ class MainForm : Form
             jobs.Add(new KeyValuePair<string, ChecklistData>(sub.K, new ChecklistData
             {
                 Project = Engine.ProjectName(data.Tool, sub.K), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
-                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
+                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, TurnOnDate = data.TurnOnDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
             }));
             Log("BG 圖中有 " + sub.K + " " + sub.L.Count + " 條 → 另外輸出 " + sub.K + " (" + KindName(sub.K) + ") Checklist");
         }

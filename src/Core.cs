@@ -503,6 +503,7 @@ class XlsxReader
 class ControlResult
 {
     public string Sheet, EqId, Micap; public int Row;
+    public DateTime? TurnOnDate;               // HOOK-UP B/G 的 TURN ON 日 (NG 施作期間 Turn on 用)
     public DateTime? ApplyDate, InspectDate;   // 申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)
     public string InspectSource = "HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)";
     public string Detail;
@@ -542,7 +543,7 @@ static class ControlTable
         foreach (var sh in sheets.OrderBy(s => N(s).Contains("裝機") ? 0 : 1))
         {
             var head = new List<KeyValuePair<int, Dictionary<int, string>>>();
-            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1;
+            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1, bgTurnCol = -1;
             ControlResult found = null;
             foreach (var row in x.Rows(sh))
             {
@@ -550,7 +551,7 @@ static class ControlTable
                 {
                     head.Add(row);
                     foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; }
-                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol); }
+                    if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol, ref bgTurnCol); }
                     if (row.Key > 15) break;
                     continue;
                 }
@@ -562,6 +563,7 @@ static class ControlTable
                 var r = new ControlResult { Sheet = sh, Row = row.Key, EqId = eq, Micap = mic };
                 string dv;
                 if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.ApplyDate = ToDate(dv);
+                if (bgTurnCol >= 0 && row.Value.TryGetValue(bgTurnCol, out dv)) r.TurnOnDate = ToDate(dv);
                 if (mainCol >= 0) { if (row.Value.TryGetValue(mainCol, out dv)) r.InspectDate = ToDate(dv); }
                 // 美光FSR：會勘日期看 HOOK-UP B/G 的會勘日
                 else { r.InspectSource = "HOOK-UP B/G 會勘日"; if (bgCol >= 0 && row.Value.TryGetValue(bgCol, out dv)) r.InspectDate = ToDate(dv); }
@@ -575,7 +577,7 @@ static class ControlTable
     }
 
     // 依群組標題 (第 2 列) 找各群組底下表頭含「會勘日」的欄
-    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int main, ref int bg)
+    static void FindDateCols(List<KeyValuePair<int, Dictionary<int, string>>> head, Dictionary<int, string> header, ref int pre, ref int main, ref int bg, ref int bgTurn)
     {
         foreach (var hr in head)
         {
@@ -587,7 +589,11 @@ static class ControlTable
                 int col = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("會勘日")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
                 if (g.Contains("PREHOOKUP")) pre = col;
                 else if (g.Contains("主機台")) main = col;
-                else if (g.Contains("HOOK-UPB/G") || g == "HOOKUPB/G") bg = col;
+                else if (g.Contains("HOOK-UPB/G") || g == "HOOKUPB/G")
+                {
+                    bg = col;
+                    bgTurn = header.Where(kv => kv.Key >= s && kv.Key < e && N(kv.Value).Contains("TURNON")).Select(kv => kv.Key).DefaultIfEmpty(-1).First();
+                }
             }
             return;
         }
@@ -671,7 +677,7 @@ class ChecklistData
     public string Project, Tool, ToExt, An2Source, Column = "";
     public string GasTitle = "Special Gas";   // Title 頁標題：Special Gas / Bulk Gas / Natural Gas
     public string Kind = "SG";                // SG / BG / NG：決定用哪種表單的欄位位置
-    public DateTime? ApplyDate, InspectDate;
+    public DateTime? ApplyDate, InspectDate, TurnOnDate;
     public List<GasLine> Lines = new List<GasLine>();
 }
 
@@ -743,6 +749,7 @@ static class ChecklistWriter
                 if (L.Loc != null) SetStr(sd, L.Loc + r, L.LocText(g.Floor, data.Column ?? "", data.Tool));
                 foreach (var fx in L.Fixed) SetStr(sd, fx.Key + r, fx.Value);
             }
+            if (data.Kind == "NG") StepFill.Apply(z, sd, data, log);
             entry.Delete();
             var ne = z.CreateEntry(sheetPath, CompressionLevel.Optimal);
             using (var s = ne.Open())
