@@ -30,4 +30,4 @@
 
 ## 設備負責人名單
 - 內建名單來自 tools/常用設備聯絡資訊新.xlsx；名單有變動時，換掉這個檔案後執行 `python tools/make_contacts.py` 再重新編譯
-- AREA/DEPT 對照：DRY ETCH→MESA/天空/VIGUS、WET→酸槽、CVD→CVD、DIFFUSION→爐管/大爐管、PVD→PVD、IMP→IMP；對不到就列全部 (含主辦)
+- AREA/DEPT 對照：DRY ETCH→MESA/天空/VIGUS、WET→酸槽、CVD→CVD、DIFFUSION→爐管/大爐管、PVD→PVD、IMP→IMP；單線圖讀不到時改看管控表 TYPE 欄；都對不到就列全部 (含主辦)

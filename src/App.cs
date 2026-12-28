@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("7.8.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.9.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.9.0.0")]
 
 static class Program
 {
-    public const string Version = "7.8";
+    public const string Version = "7.9";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -37,7 +37,12 @@ static class Program
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         MethodTable.LoadBuiltin();
         var di = DrawingParser.Parse(a[1]);
-        if (Environment.GetEnvironmentVariable("DUMP") == "1") Console.WriteLine("  AREA=" + di.Area + " → " + string.Join(", ", MainForm.ContactList(di.Area)));
+        if (Environment.GetEnvironmentVariable("DUMP") == "1")
+        {
+            string area = di.Area;
+            if (area == "" && a.Length > 3 && a[3] != "") { var cr = ControlTable.Lookup(a[3], new[] { di.ToolCode, di.ToolAlias, di.FileCode }, di.Micap, s => { }); if (cr != null) area = cr.Area; }
+            Console.WriteLine("  AREA=" + area + " → " + string.Join(", ", MainForm.ContactList(area)));
+        }
         if (Environment.GetEnvironmentVariable("DUMP") == "1")
             foreach (var g in di.Lines) Console.WriteLine("  | " + g.Gas + " | " + g.TakeOff + " | " + g.Dest + " | " + g.Component + " | " + g.Floor + " | P=" + g.Pressure + " F=" + g.Flow + " | " + g.Spec);
         var data = Engine.Build(di, a.Length > 3 ? a[3] : null, a.Length > 5 ? a[5] : "", Console.WriteLine);
@@ -1114,6 +1119,8 @@ class MainForm : Form
             }
             tbApply.Text = Fmt(r.ApplyDate);
             tbInspect.Text = Fmt(r.InspectDate);
+            // 單線圖沒有 AREA/DEPT (或是畫成線條讀不到) → 改用管控表 TYPE 欄挑設備負責人
+            if ((drawing == null || drawing.Area == "") && r.Area != "") { Log("單線圖讀不到 AREA/DEPT，改用管控表 TYPE：" + r.Area); FillContacts(r.Area); }
             Log("申請日期 = PRE HOOK UP 會勘日：" + (r.ApplyDate == null ? "(空白)" : Fmt(r.ApplyDate)) + "；會勘日期 = " + r.InspectSource + "：" + (r.InspectDate == null ? "(空白)" : Fmt(r.InspectDate)));
             if (r.ApplyDate == null || r.InspectDate == null) Log("⚠ 管控表日期空白 → 請手動輸入");
         }

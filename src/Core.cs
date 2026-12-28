@@ -571,6 +571,7 @@ class ControlResult
 {
     public string Sheet, EqId, Micap; public int Row;
     public DateTime? SgTurnOnDate;             // HOOK-UP S/G 的 TURN ON 日
+    public string Area = "";                  // TYPE 欄 (例 WET PROCESS、DRY ETCH) → 單線圖沒寫 AREA/DEPT 時用來挑設備負責人
     public DateTime? TurnOnDate;               // HOOK-UP B/G 的 TURN ON 日 (NG 施作期間 Turn on 用)
     public DateTime? ApplyDate, InspectDate;   // 申請日期 = PRE HOOK UP 會勘日；會勘日期 = HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)
     public string InspectSource = "HOOK-UP 主機台/附屬設備 會勘日(TURN OVER)";
@@ -629,14 +630,14 @@ static class ControlTable
         foreach (var sh in sheets.OrderBy(s => N(s).Contains("裝機") ? 0 : 1))
         {
             var head = new List<KeyValuePair<int, Dictionary<int, string>>>();
-            int eqCol = -1, micCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1, bgTurnCol = -1, sgTurnCol = -1;
+            int eqCol = -1, micCol = -1, typeCol = -1, headerRow = -1; int preCol = -1, mainCol = -1, bgCol = -1, bgTurnCol = -1, sgTurnCol = -1;
             ControlResult found = null;
             foreach (var row in x.Rows(sh))
             {
                 if (headerRow < 0)
                 {
                     head.Add(row);
-                    foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; }
+                    foreach (var kv in row.Value) { string v = N(kv.Value); if (v == "EQID" || v == "TOOLID") eqCol = kv.Key; if (v.Contains("MICAP")) micCol = kv.Key; if (v == "TYPE" && typeCol < 0) typeCol = kv.Key; }
                     if (eqCol >= 0) { headerRow = row.Key; FindDateCols(head, row.Value, ref preCol, ref mainCol, ref bgCol, ref bgTurnCol, ref sgTurnCol); }
                     if (row.Key > 15) break;
                     continue;
@@ -648,6 +649,7 @@ static class ControlTable
                 if (!hitCode && !hitMic) continue;
                 var r = new ControlResult { Sheet = sh, Row = row.Key, EqId = eq, Micap = mic };
                 string dv;
+                if (typeCol >= 0 && row.Value.TryGetValue(typeCol, out dv) && dv != null) r.Area = dv.Trim();
                 if (preCol >= 0 && row.Value.TryGetValue(preCol, out dv)) r.ApplyDate = ToDate(dv);
                 if (bgTurnCol >= 0 && row.Value.TryGetValue(bgTurnCol, out dv)) r.TurnOnDate = ToDate(dv);
                 if (sgTurnCol >= 0 && row.Value.TryGetValue(sgTurnCol, out dv)) r.SgTurnOnDate = ToDate(dv);
