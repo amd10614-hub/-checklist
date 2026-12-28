@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("7.9.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.0.0.0")]
 
 static class Program
 {
-    public const string Version = "7.9";
+    public const string Version = "8.0";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]

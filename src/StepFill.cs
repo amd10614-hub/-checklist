@@ -84,8 +84,8 @@ static class StepFill
                     });
                 }
             }
-        // SG 工程名稱置中
-        if (K == "SG" && L.Project != null)
+        // 工程名稱置中 (SG / BG / NG / BA)
+        if (L.Project != null)
         {
             var pc = cells.FirstOrDefault(x => (string)x.Attribute("r") == L.Project);
             if (pc != null) pc.SetAttributeValue("s", CenterStyle(xfs, (string)pc.Attribute("s") ?? "0"));

@@ -1,3 +1,3 @@
-7.9
+8.0
 Checklist填表工具.exe
-設備負責人：單線圖讀不到 AREA/DEPT (例如畫成線條字) 時，改用管控表的 TYPE 欄 (WET PROCESS、DRY ETCH…) 挑設備人選
+工程名稱置中：BG / NG / BA 也一樣 (原本只有 SG)
