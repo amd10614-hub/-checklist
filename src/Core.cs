@@ -589,7 +589,7 @@ static class ControlTable
     };
     public static string Site = "后里";
     // 施作廠商 (表頭用全名、步驟段「主承攬商」用簡稱)
-    public static string ContractorFull { get { return Site == "銅鑼" ? "銳澤實業股份有限公司" : "錸恩帕斯科技股份有限公司"; } }
+    public static string ContractorFull { get { return Site == "銅鑼" ? "銳澤實業股份有限公司/錸恩帕斯科技股份有限公司" : "錸恩帕斯科技股份有限公司"; } }
     public static string ContractorShort { get { return Site == "銅鑼" ? "銳澤" : "錸恩帕斯"; } }
     public static string Dir { get { string d; return SiteDirs.TryGetValue(Site, out d) ? d : ""; } }
     static string N(string s) { return Regex.Replace((s ?? "").ToUpperInvariant(), @"\s+", ""); }
