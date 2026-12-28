@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("6.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("6.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("6.8.0.0")]
 
 static class Program
 {
-    public const string Version = "6.7";
+    public const string Version = "6.8";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -538,7 +538,7 @@ class MainForm : Form
 
     // ---- 問題回饋：寫進 S 槽共用回饋檔 (同一個檔案一直往下加，編號 1. 2. 3. …) ----
     // TODO：回饋檔位置待提供，填好後就會啟用
-    public const string FeedbackFile = "";
+    public const string FeedbackFile = @"S:\9999-暫存區(每月1號全面刪除)\明澤\Checklist填表工具回饋.txt";   // 注意：暫存區每月 1 號清空
     void ShowFeedback()
     {
         using (var f = new Form { Text = "問題回饋", StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(S(520), S(380)), BackColor = Ui.Bg, Font = Font })
