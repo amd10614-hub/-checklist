@@ -188,7 +188,8 @@ static class StepFill
             }
             var dc = GetCell(sd, dcol + row);
             string st = (string)dc.Attribute("s") ?? "0", ns;
-            if (!grayXf.TryGetValue(st, out ns)) grayXf[st] = ns = GrayStyle(fonts, xfs, st);
+            bool none = val == "無需求"; string key = st + (none ? "|none" : "");
+            if (!grayXf.TryGetValue(key, out ns)) grayXf[key] = ns = GrayStyle(fonts, xfs, st, none);
             dc.Elements().Remove(); var ta = dc.Attribute("t"); if (ta != null) ta.Remove();
             dc.SetAttributeValue("s", ns); dc.SetAttributeValue("t", "inlineStr");
             dc.Add(new XElement(X("is"), new XElement(X("t"), val)));
@@ -359,7 +360,9 @@ static class StepFill
     }
 
     // 複製儲存格樣式，字改淺灰
-    static string GrayStyle(XElement fonts, XElement xfs, string style)
+    static string GrayStyle(XElement fonts, XElement xfs, string style) { return GrayStyle(fonts, xfs, style, false); }
+    // big = true：「無需求」用黑字、字放大 1.3 倍
+    static string GrayStyle(XElement fonts, XElement xfs, string style, bool big)
     {
         var xfList = xfs.Elements(X("xf")).ToList();
         int si; int.TryParse(style, out si); if (si >= xfList.Count) si = 0;
@@ -367,9 +370,15 @@ static class StepFill
         int fid = (int?)xf.Attribute("fontId") ?? 0;
         var font = new XElement(fonts.Elements(X("font")).ElementAt(fid));
         font.Elements(X("color")).Remove();
-        var col = new XElement(X("color"), new XAttribute("rgb", Gray));
+        var col = new XElement(X("color"), new XAttribute("rgb", big ? "FF000000" : Gray));
         var sz = font.Element(X("sz"));
         if (sz != null) sz.AddBeforeSelf(col); else font.AddFirst(col);
+        if (big)
+        {
+            double v = 11; if (sz != null) double.TryParse((string)sz.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+            if (sz == null) { sz = new XElement(X("sz")); col.AddAfterSelf(sz); }
+            sz.SetAttributeValue("val", Math.Round(v * 1.3).ToString(CultureInfo.InvariantCulture));
+        }
         fonts.Add(font);
         xf.SetAttributeValue("fontId", fonts.Elements(X("font")).Count() - 1);
         xf.SetAttributeValue("applyFont", 1);
