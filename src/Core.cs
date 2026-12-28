@@ -561,7 +561,7 @@ static class ControlTable
     public static readonly Dictionary<string, string> SiteDirs = new Dictionary<string, string>
     {
         { "后里", DefaultDir },
-        { "銅鑼", "" },
+        { "銅鑼", @"S:\2200-專案事業處\2210-工程\2212-工程二部\03-銅鑼區" },
     };
     public static string Site = "后里";
     public static string Dir { get { string d; return SiteDirs.TryGetValue(Site, out d) ? d : ""; } }
@@ -570,7 +570,13 @@ static class ControlTable
     public static string FindLatest(string dir)
     {
         if (!Directory.Exists(dir)) return null;
-        var files = Directory.GetFiles(dir, "*.xls*").Where(f => !Path.GetFileName(f).StartsWith("~$") && Path.GetFileName(f).Contains("工程管控表")).ToList();
+        Func<string, List<string>> scan = d => Directory.GetFiles(d, "*.xls*").Where(f => !Path.GetFileName(f).StartsWith("~$") && Path.GetFileName(f).Contains("管控表")).ToList();
+        var files = scan(dir).Where(f => Path.GetFileName(f).Contains("工程管控表")).ToList();
+        if (files.Count == 0) files = scan(dir);
+        // 資料夾本身沒有 → 往下找一層子資料夾 (例：銅鑼區\管控表\…)
+        if (files.Count == 0)
+            foreach (var sub in Directory.GetDirectories(dir))
+                try { files.AddRange(scan(sub)); } catch { }
         if (files.Count == 0) return null;
         return files.OrderByDescending(f => { var m = Regex.Match(Path.GetFileName(f), @"(20\d{6})"); return m.Success ? m.Groups[1].Value : "00000000"; })
                     .ThenByDescending(f => File.GetLastWriteTime(f)).First();
