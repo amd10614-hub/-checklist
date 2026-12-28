@@ -184,8 +184,8 @@ static class StepFill
             else
             {
                 DateTime? d = testRows.Contains(row) ? (day2.Contains(row) && data.PressureDate != null ? data.PressureDate.Value.AddDays(1) : data.PressureDate) : row < hookRow ? data.ApplyDate : row < turnRow ? data.InspectDate : (K == "BG" ? turnOn : null);
-                if (d == null) continue;
-                val = f(d); nDate++;
+                // 檢點日期不填 (2026/12/28 改)：日期由現場手寫，只保留「無需求」
+                continue;
             }
             var dc = GetCell(sd, dcol + row);
             string st = (string)dc.Attribute("s") ?? "0", ns;
@@ -206,7 +206,7 @@ static class StepFill
         stE.Delete();
         var ne = z.CreateEntry("xl/styles.xml", CompressionLevel.Optimal);
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
-        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列" + (data.PressureDate == null ? " (沒填保壓日期，保壓相關列留空)" : "") + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
+        log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期不填 (手寫)" + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
         if (turnOn == null && K == "BG") log("BG 沒有填 Turn on 日期 (要手填)，Turn on 相關欄位留空");
     }
 
