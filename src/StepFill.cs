@@ -89,7 +89,7 @@ static class StepFill
             var pc = cells.FirstOrDefault(x => (string)x.Attribute("r") == L.Project);
             if (pc != null) pc.SetAttributeValue("s", CenterStyle(xfs, (string)pc.Attribute("s") ?? "0"));
         }
-        DateTime? turnOn = K == "SG" ? data.SgTurnOnDate : data.TurnOnDate;
+        DateTime? turnOn = K == "BG" ? data.TurnOnDate : null;   // Turn on 日期只有 BG 填，SG / NG / BA 不填
         bool hasHeat = data.Lines.Any(l => l.Heating == "Y");
         int turnRow = findRow("Turn on executing"), hookRow = findRow("Hook up executing"), otherRow = -1;
         if (turnRow < 0) { log("⚠ " + K + " 步驟說明：找不到 Turn on executing 列，略過自動填 Y/NA"); return; }
@@ -205,7 +205,7 @@ static class StepFill
         var ne = z.CreateEntry("xl/styles.xml", CompressionLevel.Optimal);
         using (var s = ne.Open()) using (var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false) })) styles.Save(w);
         log(K + " 步驟說明：已填 Y " + nY + " 個、NA " + nNA + " 個、焊機廠牌 Swagelok；檢點日期 " + nDate + " 列" + (data.PressureDate == null ? " (沒填保壓日期，保壓相關列留空)" : "") + (nNone > 0 ? "、加熱帶無需求 " + nNone + " 列" : ""));
-        if (turnOn == null) log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
+        if (turnOn == null && K == "BG") log(K + " 施作期間：管控表沒有 Turn on 日期，Turn on 留空");
     }
 
     static readonly string[] WsOrder = { "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr", "sheetProtection", "protectedRanges", "scenarios", "autoFilter", "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing" };

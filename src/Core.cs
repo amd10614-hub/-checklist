@@ -767,6 +767,13 @@ static class ChecklistWriter
 
     public static void Write(string template, string output, ChecklistData data, Action<string> log)
     {
+        // SG：V1 / V2 母版 AN2 source = 24HR，V3 = 4HR (預設值才改，手動填的不動)
+        if (data.Kind == "SG" && (data.An2Source == "4HR" || data.An2Source == "24HR" || string.IsNullOrEmpty(data.An2Source)))
+        {
+            string ver; Master.KindOfFile(template, out ver); int vn;
+            string want = int.TryParse((ver ?? "").TrimStart('V', 'v'), out vn) && vn < 3 ? "24HR" : "4HR";
+            if (data.An2Source != want) { data.An2Source = want; log("SG 母版 " + ver + "：AN2 source = " + want); }
+        }
         File.Copy(template, output, true);
         File.SetAttributes(output, FileAttributes.Normal);
         using (var z = ZipFile.Open(output, ZipArchiveMode.Update))
