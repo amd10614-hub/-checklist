@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("7.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.4.0.0")]
 
 static class Program
 {
-    public const string Version = "7.3";
+    public const string Version = "7.4";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -49,6 +49,7 @@ static class Program
             data.Kind = kk; data.GasTitle = Engine.GasTitle(kk); data.Project = Engine.ProjectName(data.Tool, kk);
         }
         var siteEnv = Environment.GetEnvironmentVariable("SITE"); if (!string.IsNullOrEmpty(siteEnv)) ControlTable.Site = siteEnv;
+        data.WelderSerial = Environment.GetEnvironmentVariable("WELDER") ?? "";   // 測試用：焊機序號
         var tod = Environment.GetEnvironmentVariable("TURNON");    // 測試用：Turn on 日期 (BG 手填)
         DateTime todv; if (!string.IsNullOrEmpty(tod) && DateTime.TryParse(tod, out todv)) data.TurnOnDate = todv;
         var pd = Environment.GetEnvironmentVariable("PRESSDATE");   // 測試用：保壓日期
@@ -205,6 +206,25 @@ class RoundText : RoundPanel
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
 }
 
+// 圓角下拉選單
+class RoundCombo : RoundPanel
+{
+    public readonly ComboBox Box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
+    public RoundCombo(Color? fill = null)
+    {
+        Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
+        Controls.Add(Box);
+        Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
+        Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        int px = Ui.S(6); Box.Width = Math.Max(10, Width - px * 2);
+        Box.Location = new Point(px, Math.Max(1, (Height - Box.Height) / 2));
+    }
+}
+
 // SG / BG 切換鈕 (圓角分段)
 class Segmented : Control
 {
@@ -335,7 +355,7 @@ class FlatButton : Button
 class MainForm : Form
 {
     DropCard cardPdf, cardCk, cardCtl; Segmented siteSel; bool loadingSettings;
-    Segmented cbKind; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo, tbPress, tbTurnOn;
+    Segmented cbKind; RoundCombo cbWelder; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo, tbPress, tbTurnOn;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
@@ -358,7 +378,7 @@ class MainForm : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(S(20), S(12), S(20), S(14)), BackColor = Ui.Bg };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(50)));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, DropCard.PreferredHeightFor() + S(12)));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 4 + S(14) + S(12) + S(12) + S(10)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 4 + S(36) + S(14) + S(12) + S(12) + S(10)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
@@ -418,7 +438,7 @@ class MainForm : Form
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(140))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         for (int i = 0; i < 4; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
-        fl.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        fl.RowStyles.Add(new RowStyle(SizeType.Absolute, S(36)));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
         tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText(Ui.Yellow1); tbTurnOn = new RoundText(Ui.Yellow1);
@@ -431,8 +451,14 @@ class MainForm : Form
         AddField(fl, 0, 2, "柱位", tbColumn);
         AddField(fl, 2, 2, "保壓日期", tbPress);
         AddField(fl, 0, 3, "Turn on 日期", tbTurnOn);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日\n保壓日期 = 管控表沒有，自己填　　Turn on 日期 = 自己填 (只有 BG 會用)", Margin = new Padding(S(6), 0, 0, 0) };
-        fl.Controls.Add(lblCtl, 2, 3); fl.SetColumnSpan(lblCtl, 4);
+        cbWelder = new RoundCombo(Ui.Yellow1);
+        cbWelder.Box.Items.Add("(不填)");
+        foreach (var w in Welders) cbWelder.Box.Items.Add(w.Key + "：" + w.Value);
+        cbWelder.Box.SelectedIndex = 0;
+        cbWelder.Box.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
+        AddField(fl, 2, 3, "焊機廠商", cbWelder);
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　保壓日期 = 管控表沒有，自己填\nTurn on 日期 = 自己填 (只有 BG 會用)　　焊機廠商 = 依廠商填焊機序號 (灰字)", Margin = new Padding(S(6), 0, 0, 0) };
+        fl.Controls.Add(lblCtl, 0, 4); fl.SetColumnSpan(lblCtl, 6);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
         cbKind.Changed += (s, e) => OnKindChanged();
@@ -532,6 +558,19 @@ class MainForm : Form
     }
 
     string Kind { get { return cbKind.Value; } }
+
+    // 焊機廠商 → 焊機序號
+    static readonly KeyValuePair<string, string>[] Welders =
+    {
+        new KeyValuePair<string, string>("梵丞", "M10365"),
+        new KeyValuePair<string, string>("迅建", "M12021"),
+        new KeyValuePair<string, string>("喬昇", "D3115、D3919"),
+        new KeyValuePair<string, string>("茂勝", "CAJIA、D2574"),
+        new KeyValuePair<string, string>("嘉亞", "M9081"),
+        new KeyValuePair<string, string>("天允", "M12109"),
+        new KeyValuePair<string, string>("不簡丹", "M9893、M10251"),
+    };
+    string WelderSerial { get { int i = cbWelder.Box.SelectedIndex; return i <= 0 ? "" : Welders[i - 1].Value; } }
 
     void AddField(TableLayoutPanel t, int col, int row, string label, Control c)
     {
@@ -744,6 +783,7 @@ class MainForm : Form
                 }
             string v;
             if (vals.TryGetValue("to", out v)) tbTo.Text = v;
+            if (vals.TryGetValue("welder", out v)) { int wi = Array.FindIndex(Welders, w => w.Key == v); loadingSettings = true; cbWelder.Box.SelectedIndex = wi < 0 ? 0 : wi + 1; loadingSettings = false; }
             if (vals.TryGetValue("site", out v) && ControlTable.Sites.Contains(v)) { ControlTable.Site = v; loadingSettings = true; siteSel.Value = v; loadingSettings = false; }
             if (vals.TryGetValue("lastver", out v)) lastRunVersion = v;
             else if (File.Exists(settingsFile)) lastRunVersion = "舊版";   // v4.3 以前沒有記錄版本
@@ -786,6 +826,7 @@ class MainForm : Form
             }
             lines.Add("master_pack=" + Master.Signature());
             lines.Add("site=" + ControlTable.Site);
+            lines.Add("welder=" + (cbWelder.Box.SelectedIndex <= 0 ? "" : Welders[cbWelder.Box.SelectedIndex - 1].Key));
             lines.Add("lastver=" + Program.Version);
             File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
@@ -1083,7 +1124,8 @@ class MainForm : Form
             Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), Column = tbColumn.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
             ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2), PressureDate = ParseDate(tbPress.Text, out b3)
         };
-        bool b4; data.TurnOnDate = ParseDate(tbTurnOn.Text, out b4);   // 只有 BG 會用到
+        bool b4; data.TurnOnDate = ParseDate(tbTurnOn.Text, out b4);
+        data.WelderSerial = WelderSerial;   // 只有 BG 會用到
         if (b1 || b2 || b3 || b4) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
         foreach (DataGridViewRow r in grid.Rows)
         {
@@ -1119,7 +1161,7 @@ class MainForm : Form
             jobs.Add(new KeyValuePair<string, ChecklistData>(sub.K, new ChecklistData
             {
                 Project = Engine.ProjectName(data.Tool, sub.K), Tool = data.Tool, ToExt = data.ToExt, An2Source = data.An2Source, Column = data.Column,
-                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, TurnOnDate = data.TurnOnDate, SgTurnOnDate = data.SgTurnOnDate, PressureDate = data.PressureDate, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
+                ApplyDate = data.ApplyDate, InspectDate = data.InspectDate, TurnOnDate = data.TurnOnDate, SgTurnOnDate = data.SgTurnOnDate, PressureDate = data.PressureDate, WelderSerial = data.WelderSerial, GasTitle = Engine.GasTitle(sub.K), Lines = sub.L, Kind = sub.K
             }));
             Log("BG 圖中有 " + sub.K + " " + sub.L.Count + " 條 → 另外輸出 " + sub.K + " (" + KindName(sub.K) + ") Checklist");
         }

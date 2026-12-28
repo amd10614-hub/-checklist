@@ -20,12 +20,13 @@ static class StepFill
     static readonly string[] RprOrder = { "rFont", "charset", "family", "b", "i", "strike", "outline", "shadow", "condense", "extend", "color", "sz", "u", "vertAlign", "scheme" };
 
     // 依空格前後文字決定要填什麼；null = 不填
-    static string Decide(string before, string after, bool sky)
+    static string Decide(string before, string after, bool sky, string serial)
     {
         string b = before.Split('\n').Last(), a = after.Split('\n').First();
         if (b.Contains("Brand") || b.Contains("焊機廠牌")) return "Swagelok";
         if (b.Contains("簽名") && !b.Contains("確認人員")) return null;
-        if (b.Contains("序號") || b.Contains("EMO數量")) return null;
+        if (b.Contains("序號") || b.Contains("Welding machine No")) return string.IsNullOrEmpty(serial) ? null : serial;   // 焊機序號 (依焊機廠商)
+        if (b.Contains("EMO數量")) return null;
         if (a.StartsWith("(執行") || a.StartsWith("(開始") || a.StartsWith("(結束") || a.StartsWith("(數值")) return null;
         // 高空作業車 (動線規範 / 指揮者動作說明 / 人員作業位置說明) 全部 NA
         if (sky) return (Regex.IsMatch(a, @"^\s*\(?\s*Y\s*/") || b.Contains("確認人員") || b.Contains("確認日期")) ? "NA" : null;
@@ -115,7 +116,7 @@ static class StepFill
             string r = (string)c.Attribute("r"); int ci = XlsxReader.ColIndex(r); int row = rowOf(r);
             if (ci < c1 || ci >= c2 || row <= hdrRow || row >= fillEnd || heatRow(row)) continue;
             bool sk = sky(row);
-            int cnt = FillCell(c, sis, fonts, xfs, (b, a) => Decide(b, a, sk));
+            int cnt = FillCell(c, sis, fonts, xfs, (b, a) => Decide(b, a, sk, data.WelderSerial));
             if (cnt > 0) { string t = text(c); nY += Regex.Matches(t, @"_Y_").Count; nNA += Regex.Matches(t, @"_NA_").Count; }
         }
         // 2) 施作期間：Pre hook up / Hook up / Turn on 日期
