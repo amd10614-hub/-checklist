@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("6.9.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("6.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.0.0.0")]
 
 static class Program
 {
-    public const string Version = "6.9";
+    public const string Version = "7.0";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -48,6 +48,7 @@ static class Program
             data.Lines = data.Lines.Where(l => kk == "NG" ? Engine.IsNG(l.Gas) : Engine.IsBA(l.Gas)).ToList();
             data.Kind = kk; data.GasTitle = Engine.GasTitle(kk); data.Project = Engine.ProjectName(data.Tool, kk);
         }
+        var siteEnv = Environment.GetEnvironmentVariable("SITE"); if (!string.IsNullOrEmpty(siteEnv)) ControlTable.Site = siteEnv;
         var pd = Environment.GetEnvironmentVariable("PRESSDATE");   // 測試用：保壓日期
         DateTime pdv; if (!string.IsNullOrEmpty(pd) && DateTime.TryParse(pd, out pdv)) data.PressureDate = pdv;
         ChecklistWriter.Write(a[2], a[4], data, Console.WriteLine);

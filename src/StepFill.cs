@@ -133,7 +133,7 @@ static class StepFill
         // 施作廠商：主承攬商 = 錸恩帕斯 (一般黑字)
         var vendor = cells.FirstOrDefault(c => { var t = text(c); return t.Contains("主承攬商") && t.Contains("___"); });
         if (vendor != null)
-            FillCell(vendor, sis, fonts, xfs, (b, a) => b.Split('\n').Last().Contains("主承攬商") ? Plain + MainContractor : null);
+            FillCell(vendor, sis, fonts, xfs, (b, a) => b.Split('\n').Last().Contains("主承攬商") ? Plain + ControlTable.ContractorShort : null);
 
         // 3) 檢點日期 Check Date
         //    Pre hook up 段 → PRE HOOK UP 日；Hook up 段 → HOOK UP 日；BG 的 Turn on 段 → TURN ON 日

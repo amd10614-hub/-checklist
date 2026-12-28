@@ -564,6 +564,9 @@ static class ControlTable
         { "銅鑼", @"S:\2200-專案事業處\2210-工程\2212-工程二部\03-銅鑼區" },
     };
     public static string Site = "后里";
+    // 施作廠商 (表頭用全名、步驟段「主承攬商」用簡稱)
+    public static string ContractorFull { get { return Site == "銅鑼" ? "銳澤實業股份有限公司" : "錸恩帕斯科技股份有限公司"; } }
+    public static string ContractorShort { get { return Site == "銅鑼" ? "銳澤" : "錸恩帕斯"; } }
     public static string Dir { get { string d; return SiteDirs.TryGetValue(Site, out d) ? d : ""; } }
     static string N(string s) { return Regex.Replace((s ?? "").ToUpperInvariant(), @"\s+", ""); }
 
@@ -671,7 +674,8 @@ class Layout
     public string[] HeatDetail = new string[0], GradeGNA = new string[0];
     public Dictionary<string, string> Fixed = new Dictionary<string, string>();   // 每列固定填的值 (欄 → 內容)
     public string PressBlank, FlowBlank;
-    public string Tums;                   // TUMS Version 欄 (固定填 0)   // 設備需求 壓力 / 流量：數字填進範本的 ____ 空格 (BG)
+    public string Tums;                   // TUMS Version 欄 (固定填 0)
+    public string Contractor;             // 表頭「施作廠商」欄 (依廠區)   // 設備需求 壓力 / 流量：數字填進範本的 ____ 空格 (BG)
     public Func<string, string, string, string> LocText;
 
     public static Layout For(string kind)
@@ -682,7 +686,7 @@ class Layout
                 return new Layout
                 {
                     Kind = "BG", FirstRow = 14, TemplateLastRow = 25,
-                    Project = "E3", Apply = "AM3", Inspect = "AC4", Tums = "AC3", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4", "U8", "U9" },
+                    Project = "E3", Apply = "AM3", Inspect = "AC4", Tums = "AC3", Contractor = "AC5", Tool = "E5", ToExt = "AM5", ClearHeader = new[] { "E4", "AM4", "U8", "U9" },
                     Gas = "A", Material = "D", Take = "J", An2 = "M", Loc = "U", GradeGNA = new[] { "O", "S" },
                     PressBlank = "X", FlowBlank = "AC", Size = "AG",
                     LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
@@ -692,7 +696,7 @@ class Layout
                 var lay = new Layout
                 {
                     Kind = kind, FirstRow = 12, TemplateLastRow = 16,
-                    Project = "F3", Apply = "AL3", Inspect = null, Tums = "AB3", Tool = "F4", ToExt = null,
+                    Project = "F3", Apply = "AL3", Inspect = null, Tums = "AB3", Contractor = "AB4", Tool = "F4", ToExt = null,
                     Gas = "B", Take = "E", Loc = "I", Material = "K", Comp = "Q", Floor = "U", Size = "W",
                     LocText = (f, col, tool) => "樓層: " + f + "\n柱位: " + col + "\n機台碼: " + tool
                 };
@@ -712,7 +716,7 @@ class Layout
                 return new Layout
                 {
                     Kind = "SG", FirstRow = 14, TemplateLastRow = 26,
-                    Project = "E3", Apply = "AN3", Inspect = "AD4", Tums = "AD3", Tool = "E5", ToExt = "AN5",
+                    Project = "E3", Apply = "AN3", Inspect = "AD4", Tums = "AD3", Contractor = "AD5", Tool = "E5", ToExt = "AN5",
                     Gas = "A", Take = "D", An2 = "J", Heat = "T", HeatDetail = new[] { "V", "W", "X" }, Comp = "Y", Loc = "AB", PressBlank = "AE", FlowBlank = "AE",
                     LocText = (f, col, tool) => "樓層 Floor：" + f + "    \n柱位 Column：" + col + "\n機台碼：" + tool
                 };
@@ -795,6 +799,7 @@ static class ChecklistWriter
             if (L.ToExt != null) SetStr(sd, L.ToExt, data.ToExt ?? "");
             foreach (var c in L.ClearHeader) SetStr(sd, c, "");
             if (L.Tums != null) SetStr(sd, L.Tums, "0");
+            if (L.Contractor != null) SetStr(sd, L.Contractor, ControlTable.ContractorFull);
             if (data.Kind == "BG")
             {
                 // 工程起訖日 = PRE HOOK UP 日 ~ TURN ON 日；Turn on 日期 = HOOK-UP B/G TURN ON
