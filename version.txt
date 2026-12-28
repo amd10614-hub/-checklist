@@ -1,3 +1,4 @@
-7.6
+7.7
 Checklist填表工具.exe
-單線圖：樓層跟目的地黏在一起 (例「3F 1/4" Nolabel06-SG-04」) 也認得；Component 不會再誤抓成「3F」
+取消「保壓日期」「Turn on 日期」兩欄
+「設備負責人/分機」改成下拉選單：依單線圖的 AREA/DEPT 列出設備人選 (DRY ETCH→MESA/天空/VIGUS、WET→酸槽、CVD、DIFFUSION→爐管/大爐管、PVD、IMP)，填入「設備/設備電話」，也可以自己打

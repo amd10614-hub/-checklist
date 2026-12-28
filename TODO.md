@@ -27,3 +27,7 @@
 - [ ] 氣源是 GAS BOX 的管線 (例 ASC3NB0200 第 5 頁：SiCl4 從 GB01-LDS-01 / GB01-LDS-02「Gas Box」接到各 Chamber 的 CHxx-LDS-01)
   - 目前做法 (v6.4)：Take-off 是 GBxx- 開頭的管線先不填，紀錄會提示略過幾條 (L2GPL20200 的 SiCl4 GB08-LDS-01 也是)
   - 待確認：這種要怎麼填 (每個 Chamber 各一列？Take-off 填什麼？要不要算進 SG Checklist？)
+
+## 設備負責人名單
+- 內建名單來自 tools/常用設備聯絡資訊新.xlsx；名單有變動時，換掉這個檔案後執行 `python tools/make_contacts.py` 再重新編譯
+- AREA/DEPT 對照：DRY ETCH→MESA/天空/VIGUS、WET→酸槽、CVD→CVD、DIFFUSION→爐管/大爐管、PVD→PVD、IMP→IMP；對不到就列全部 (含主辦)

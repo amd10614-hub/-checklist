@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("7.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.7.0.0")]
 
 static class Program
 {
-    public const string Version = "7.6";
+    public const string Version = "7.7";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -37,6 +37,7 @@ static class Program
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         MethodTable.LoadBuiltin();
         var di = DrawingParser.Parse(a[1]);
+        if (Environment.GetEnvironmentVariable("DUMP") == "1") Console.WriteLine("  AREA=" + di.Area + " → " + string.Join(", ", MainForm.ContactList(di.Area)));
         if (Environment.GetEnvironmentVariable("DUMP") == "1")
             foreach (var g in di.Lines) Console.WriteLine("  | " + g.Gas + " | " + g.TakeOff + " | " + g.Dest + " | " + g.Component + " | " + g.Floor + " | P=" + g.Pressure + " F=" + g.Flow + " | " + g.Spec);
         var data = Engine.Build(di, a.Length > 3 ? a[3] : null, a.Length > 5 ? a[5] : "", Console.WriteLine);
@@ -210,8 +211,10 @@ class RoundText : RoundPanel
 class RoundCombo : RoundPanel
 {
     public readonly ComboBox Box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
-    public RoundCombo(Color? fill = null)
+    public override string Text { get { return Box.Text; } set { Box.Text = value; } }
+    public RoundCombo(Color? fill = null, bool editable = false)
     {
+        if (editable) Box.DropDownStyle = ComboBoxStyle.DropDown;
         Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
         Controls.Add(Box);
         Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
@@ -355,7 +358,7 @@ class FlatButton : Button
 class MainForm : Form
 {
     DropCard cardPdf, cardCk, cardCtl; Segmented siteSel; bool loadingSettings;
-    Segmented cbKind; RoundCombo cbWelder; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2, tbTo, tbPress, tbTurnOn;
+    Segmented cbKind; RoundCombo cbWelder, tbTo; RoundText tbColumn, tbTool, tbProject, tbApply, tbInspect, tbAn2;
     DataGridView grid; TextBox tbLog; FlatButton btnWrite, btnOpen, btnFolder;
     Label lblCtl; LinkLabel lnkUpdate; Updater.Info pendingUpdate; bool updating;
     DrawingInfo drawing; string controlPath, lastOutput, excelPath; bool busy;
@@ -378,7 +381,7 @@ class MainForm : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(S(20), S(12), S(20), S(14)), BackColor = Ui.Bg };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(50)));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, DropCard.PreferredHeightFor() + S(12)));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 4 + S(36) + S(14) + S(12) + S(12) + S(10)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (fieldH + S(10)) * 3 + S(36) + S(14) + S(12) + S(12) + S(10)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(60)));
@@ -433,32 +436,31 @@ class MainForm : Form
 
         // ---- 欄位 ----
         var box = new RoundPanel { Dock = DockStyle.Fill, Radius = 14, Margin = new Padding(0, S(4), 0, S(8)), Padding = new Padding(S(14), S(14), S(16), S(12)) };
-        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 6, BackColor = Color.White };
+        var fl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 5, BackColor = Color.White };
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(84))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         fl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(140))); fl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-        for (int i = 0; i < 4; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
+        for (int i = 0; i < 3; i++) fl.RowStyles.Add(new RowStyle(SizeType.Absolute, fieldH + S(10)));
         fl.RowStyles.Add(new RowStyle(SizeType.Absolute, S(36)));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
-        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText(Ui.Yellow1); tbTurnOn = new RoundText(Ui.Yellow1);
+        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText();
         tbAn2 = new RoundText { Text = "4HR" };
-        tbTo = new RoundText(Ui.Yellow1);
-        tbApply.Box.ForeColor = tbInspect.Box.ForeColor = tbPress.Box.ForeColor = tbTurnOn.Box.ForeColor = Ui.Ink;
+        tbTo = new RoundCombo(Ui.Yellow1, true);   // 設備負責人：依單線圖 AREA/DEPT 列出可選的人，也可以自己打
+        tbApply.Box.ForeColor = tbInspect.Box.ForeColor = Ui.Ink;
         AddField(fl, 0, 0, "類型", cbKind); AddField(fl, 2, 0, "機台碼", tbTool); AddField(fl, 4, 0, "工程名稱 Project", tbProject);
         AddField(fl, 0, 1, "申請日期", tbApply); AddField(fl, 2, 1, "會勘日期", tbInspect); AddField(fl, 4, 1, "AN2 source", tbAn2);
         AddField(fl, 4, 2, "設備負責人/分機", tbTo);
         AddField(fl, 0, 2, "柱位", tbColumn);
-        AddField(fl, 2, 2, "保壓日期", tbPress);
-        AddField(fl, 0, 3, "Turn on 日期", tbTurnOn);
         cbWelder = new RoundCombo(Ui.Yellow1);
         cbWelder.Box.Items.Add("(不填)");
         foreach (var w in Welders) cbWelder.Box.Items.Add(w.Key + "：" + w.Value);
         cbWelder.Box.SelectedIndex = 0;
         cbWelder.Box.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
-        AddField(fl, 2, 3, "焊機廠商", cbWelder);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　保壓日期 = 管控表沒有，自己填\nTurn on 日期 = 自己填 (只有 BG 會用)　　焊機廠商 = 依廠商填焊機序號 (灰字)", Margin = new Padding(S(6), 0, 0, 0) };
-        fl.Controls.Add(lblCtl, 0, 4); fl.SetColumnSpan(lblCtl, 6);
+        AddField(fl, 2, 2, "焊機廠商", cbWelder);
+        FillContacts(null);   // 還沒有單線圖 → 先列出全部人選
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　焊機廠商 = 依廠商填焊機序號 (灰字)\n設備負責人 = 依單線圖 AREA/DEPT 列出設備人選 (填「設備/設備電話」)，也可以自己打", Margin = new Padding(S(6), 0, 0, 0) };
+        fl.Controls.Add(lblCtl, 0, 3); fl.SetColumnSpan(lblCtl, 6);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
         cbKind.Changed += (s, e) => OnKindChanged();
@@ -559,6 +561,56 @@ class MainForm : Form
 
     string Kind { get { return cbKind.Value; } }
 
+    // ---- 設備負責人：內建「常用設備聯絡資訊」，依 AREA/DEPT 挑群組 ----
+    static List<string[]> contacts;   // [群組, 設備, 設備電話]
+    static List<string[]> Contacts()
+    {
+        if (contacts != null) return contacts;
+        contacts = new List<string[]>();
+        try
+        {
+            using (var st = typeof(MainForm).Assembly.GetManifestResourceStream("contacts.tsv"))
+            using (var rd = new StreamReader(st, Encoding.UTF8))
+            {
+                string line;
+                while ((line = rd.ReadLine()) != null)
+                {
+                    if (line.StartsWith("#") || line.Trim() == "") continue;
+                    var p = line.Split('\t'); if (p.Length >= 2) contacts.Add(new[] { p[0].Trim(), p[1].Trim(), p.Length > 2 ? p[2].Trim() : "" });
+                }
+            }
+        }
+        catch { }
+        return contacts;
+    }
+    // AREA/DEPT → 群組
+    static string[] GroupsFor(string area)
+    {
+        string a = (area ?? "").ToUpperInvariant();
+        if (a.Contains("DRY ETCH") || a.Contains("DRYETCH")) return new[] { "MESA", "天空", "VIGUS" };
+        if (a.Contains("WET")) return new[] { "酸槽" };
+        if (a.Contains("CVD")) return new[] { "CVD" };
+        if (a.Contains("DIFF")) return new[] { "爐管", "大爐管" };
+        if (a.Contains("PVD")) return new[] { "PVD" };
+        if (a.Contains("IMP")) return new[] { "IMP" };
+        return null;
+    }
+    public static List<string> ContactList(string area)
+    {
+        var g = GroupsFor(area);
+        return Contacts().Where(c => g == null || g.Contains(c[0])).Select(c => c[2] == "" ? c[1] : c[1] + "/" + c[2]).ToList();
+    }
+    void FillContacts(string area)
+    {
+        var g = GroupsFor(area);
+        var list = ContactList(area);
+        string cur = tbTo.Text;
+        tbTo.Box.Items.Clear();
+        foreach (var x in list) tbTo.Box.Items.Add(x);
+        if (!list.Contains(cur)) tbTo.Text = "";
+        if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (g == null ? " (對不到設備群組，列出全部人選)" : " → 設備人選：" + string.Join("、", g)));
+    }
+
     // 焊機廠商 → 焊機序號
     static readonly KeyValuePair<string, string>[] Welders =
     {
@@ -599,7 +651,7 @@ class MainForm : Form
             foreach (var l in tb.Text.Trim().Replace("\r", "").Split('\n')) body.AppendLine("    " + l);
             if (ck.Checked)
             {
-                body.AppendLine("    〔" + Kind + "｜機台碼 " + tbTool.Text + "｜申請 " + tbApply.Text + "｜會勘 " + tbInspect.Text + "｜保壓 " + tbPress.Text + "｜" + ControlTable.Site + "〕");
+                body.AppendLine("    〔" + Kind + "｜機台碼 " + tbTool.Text + "｜申請 " + tbApply.Text + "｜會勘 " + tbInspect.Text + "｜" + ControlTable.Site + "〕");
                 var lines = tbLog.Lines.Where(x => x.Trim() != "").ToArray();
                 foreach (var l in lines.Skip(Math.Max(0, lines.Length - 5))) body.AppendLine("    > " + l);
             }
@@ -949,7 +1001,8 @@ class MainForm : Form
         tbTool.Text = drawing.ToolCode;
         tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
         tbAn2.Text = Engine.An2(drawing.Kind);
-        tbApply.Text = ""; tbInspect.Text = ""; tbPress.Text = ""; tbTurnOn.Text = ""; tbColumn.Text = drawing.Column;
+        tbApply.Text = ""; tbInspect.Text = ""; tbColumn.Text = drawing.Column;
+        FillContacts(drawing.Area);
         busy = false;
         drawing.Lines = Engine.DedupePorts(drawing.Lines, Log);
         grid.Rows.Clear();
@@ -1122,9 +1175,10 @@ class MainForm : Form
         var data = new ChecklistData
         {
             Project = tbProject.Text.Trim(), Tool = tbTool.Text.Trim(), Column = tbColumn.Text.Trim(), ToExt = tbTo.Text.Trim(), An2Source = tbAn2.Text.Trim(),
-            ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2), PressureDate = ParseDate(tbPress.Text, out b3)
+            ApplyDate = ParseDate(tbApply.Text, out b1), InspectDate = ParseDate(tbInspect.Text, out b2)
         };
-        bool b4; data.TurnOnDate = ParseDate(tbTurnOn.Text, out b4);
+        b3 = false;
+        bool b4 = false;   // 保壓日期、Turn on 日期取消 (2026/12/28)
         data.WelderSerial = WelderSerial;   // 只有 BG 會用到
         if (b1 || b2 || b3 || b4) { MessageBox.Show(this, "日期格式錯誤，請用 yyyy/MM/dd", Text); return; }
         foreach (DataGridViewRow r in grid.Rows)

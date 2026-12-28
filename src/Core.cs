@@ -35,6 +35,7 @@ class DrawingInfo
     public string ToolAlias = "";     // 例：EQ 括號內 (原XXXX)
     public string FileCode = "";      // 檔名內的機台碼
     public string Micap = "";
+    public string Area = "";          // 圖框 AREA/DEPT (例 F16 DRY ETCH) → 用來挑設備負責人
     public string Column = "";        // 柱位 (例 5/F)
     public List<GasLine> Lines = new List<GasLine>();
     public List<string> Notes = new List<string>();
@@ -176,6 +177,19 @@ static class DrawingParser
                 // 大標題 (例 L2GPL20200-V0、TALNL2H700(原TALNL25400)-1-V0)
                 var tm = Regex.Match(t.Replace(" ", ""), @"^([A-Z][A-Z0-9]{5,14})(?:\(原([A-Z0-9]+)\))?(?:-[A-Z0-9]+)*-V\d+$");
                 if (tm.Success && c.S > titleSize) { titleSize = c.S; titleCode = tm.Groups[1].Value; titleAlias = tm.Groups[2].Value; }
+                // AREA/DEPT：F16 DRY ETCH (值在同一塊或右邊)
+                var areaM = Regex.Match(t, @"^AREA\s*/\s*DEPT\s*[：:]?\s*(.*)$", RegexOptions.IgnoreCase);
+                if (areaM.Success && info.Area == "")
+                {
+                    string v = areaM.Groups[1].Value.Trim();
+                    if (v == "")
+                    {
+                        var rv = ch.Where(x => x != c && x.X >= c.X1 - 2 && Math.Abs(x.Y - c.Y) < 0.8 * c.S && x.S > 0.7 * c.S && x.T.Trim() != "")
+                                   .OrderBy(x => x.X).FirstOrDefault();
+                        if (rv != null) v = rv.T;
+                    }
+                    info.Area = v.Trim();
+                }
                 if (isMicap && string.IsNullOrEmpty(info.Micap))
                 {
                     string v = RightValue(ch, c, s => Regex.IsMatch(s.Trim(), @"^\d{6,9}$"));
