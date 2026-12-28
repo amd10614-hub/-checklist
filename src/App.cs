@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("7.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("7.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("7.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("7.2.0.0")]
 
 static class Program
 {
-    public const string Version = "7.1";
+    public const string Version = "7.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -49,6 +49,8 @@ static class Program
             data.Kind = kk; data.GasTitle = Engine.GasTitle(kk); data.Project = Engine.ProjectName(data.Tool, kk);
         }
         var siteEnv = Environment.GetEnvironmentVariable("SITE"); if (!string.IsNullOrEmpty(siteEnv)) ControlTable.Site = siteEnv;
+        var tod = Environment.GetEnvironmentVariable("TURNON");    // 測試用：Turn on 日期 (BG 手填)
+        DateTime todv; if (!string.IsNullOrEmpty(tod) && DateTime.TryParse(tod, out todv)) data.TurnOnDate = todv;
         var pd = Environment.GetEnvironmentVariable("PRESSDATE");   // 測試用：保壓日期
         DateTime pdv; if (!string.IsNullOrEmpty(pd) && DateTime.TryParse(pd, out pdv)) data.PressureDate = pdv;
         ChecklistWriter.Write(a[2], a[4], data, Console.WriteLine);
@@ -95,7 +97,7 @@ static class Engine
             {
                 log(r.Detail);
                 if (!string.IsNullOrEmpty(r.EqId) && r.EqId != d.Tool) { log("機台碼改用管控表 EQ ID：" + r.EqId); d.Tool = r.EqId; }
-                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate; d.TurnOnDate = r.TurnOnDate; d.SgTurnOnDate = r.SgTurnOnDate;
+                d.ApplyDate = r.ApplyDate; d.InspectDate = r.InspectDate; 
             }
             else log("管控表找不到此機台");
         }
@@ -419,7 +421,7 @@ class MainForm : Form
         fl.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cbKind = new Segmented { Dock = DockStyle.Fill };
-        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText(Ui.Yellow1); tbTurnOn = new RoundText();
+        tbColumn = new RoundText(); tbTool = new RoundText(); tbProject = new RoundText(); tbApply = new RoundText(); tbInspect = new RoundText(); tbPress = new RoundText(Ui.Yellow1); tbTurnOn = new RoundText(Ui.Yellow1);
         tbAn2 = new RoundText { Text = "4HR" };
         tbTo = new RoundText(Ui.Yellow1);
         tbApply.Box.ForeColor = tbInspect.Box.ForeColor = tbPress.Box.ForeColor = tbTurnOn.Box.ForeColor = Ui.Ink;
@@ -429,7 +431,7 @@ class MainForm : Form
         AddField(fl, 0, 2, "柱位", tbColumn);
         AddField(fl, 2, 2, "保壓日期", tbPress);
         AddField(fl, 0, 3, "Turn on 日期", tbTurnOn);
-        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日\n保壓日期 = 管控表沒有，自己填　　Turn on 日期 = 管控表 B/G TURN ON (只有 BG 會填)", Margin = new Padding(S(6), 0, 0, 0) };
+        lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日\n保壓日期 = 管控表沒有，自己填　　Turn on 日期 = 自己填 (只有 BG 會用)", Margin = new Padding(S(6), 0, 0, 0) };
         fl.Controls.Add(lblCtl, 2, 3); fl.SetColumnSpan(lblCtl, 4);
         box.Controls.Add(fl);
         root.Controls.Add(box, 0, 2);
@@ -1018,7 +1020,6 @@ class MainForm : Form
             }
             tbApply.Text = Fmt(r.ApplyDate);
             tbInspect.Text = Fmt(r.InspectDate);
-            tbTurnOn.Text = Fmt(r.TurnOnDate);
             Log("申請日期 = PRE HOOK UP 會勘日：" + (r.ApplyDate == null ? "(空白)" : Fmt(r.ApplyDate)) + "；會勘日期 = " + r.InspectSource + "：" + (r.InspectDate == null ? "(空白)" : Fmt(r.InspectDate)));
             if (r.ApplyDate == null || r.InspectDate == null) Log("⚠ 管控表日期空白 → 請手動輸入");
         }

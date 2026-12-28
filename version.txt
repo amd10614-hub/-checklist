@@ -1,4 +1,3 @@
-7.1
+7.2
 Checklist填表工具.exe
-新增「Turn on 日期」欄：自動帶管控表 B/G TURN ON，可自己改；只有 BG 會填 (SG / NG / BA 的 Turn on 不填)
-SG：V1 / V2 母版的 AN2 source 改回 24HR，V3 維持 4HR
+BG 的 Turn on 日期不參考管控表，一定要自己填 (欄位改成黃底提醒)
