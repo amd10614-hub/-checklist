@@ -6,11 +6,9 @@
   - 程式位置：`src/App.cs` → `MainForm.DoWrite()`（`string dir = ...` 那一行）
 - **待確認**：輸出檔要固定存在哪裡（單線圖旁／Checklist 範本旁／指定資料夾／每次讓使用者選）。
 
-## SG V2 母版（2026/12/24 記錄）
-
-- **狀況**：SG 10/21 前要用 V2，但手上只有 SG V1 的檔案，`templates/SG_V2.xlsx` 目前放的是 V1 內容。
-- **待補**：拿到 SG V2 母版後，覆蓋 `templates/SG_V2.xlsx` 重新編譯即可。
-- BA 也只有 V2，7/23 前的 BA 目前也用 V2。
+## SG V2 母版
+- [x] 2026/12/28 已換成正式 SG V2 (Version 2，2026-07-09)，v6.9
+- [ ] BA 只有 V2，7/23 前的 BA 目前也用 V2 (有 BA V1 再補)
 
 ## SG「加熱帶品質 heating jacket Quality」(待補)
 - 機台沒有加熱帶：加熱帶品質 / N2 purge / 加熱帶 TURN ON 各列 → 檢點日期填「無需求」(已做)
