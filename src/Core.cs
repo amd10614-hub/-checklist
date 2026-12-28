@@ -133,6 +133,15 @@ static class DrawingParser
         for (int pi = 0; pi < pages.Count; pi++)
         {
             var ch = Merge(pages[pi]);
+            // 樓層跟目的地黏成一塊 (例「3F 1/4" Nolabel06-SG-04」) → 拆開
+            foreach (var c in ch.ToList())
+            {
+                var fsm = Regex.Match(c.T, @"^\s*(\d{1,2}F|L\.?\d{2})\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|inch|nch|in).*)$", RegexOptions.IgnoreCase);
+                if (!fsm.Success || !rxDest.IsMatch(fsm.Groups[2].Value)) continue;
+                double w = (c.X1 - c.X) / Math.Max(1, c.T.Length), split = c.X + w * (fsm.Groups[2].Index);
+                ch.Add(new Chunk { X = c.X, Y = c.Y, X1 = split, S = c.S, T = fsm.Groups[1].Value });
+                c.X = split; c.T = fsm.Groups[2].Value;
+            }
             // ---- 標題欄資訊 ----
             foreach (var c in ch)
             {
@@ -174,6 +183,7 @@ static class DrawingParser
                 }
             }
             // ---- 管線 ----
+            if (Environment.GetEnvironmentVariable("DUMPCH") == "1") foreach (var c in ch.OrderBy(c => c.Y).ThenBy(c => c.X)) Console.WriteLine("  ch p" + pi + " x=" + Math.Round(c.X) + " y=" + Math.Round(c.Y) + " s=" + Math.Round(c.S, 1) + " [" + c.T + "]");
             var dests = ch.Where(c => rxDest.IsMatch(c.T)).ToList();
             if (dests.Count == 0) continue;
             double minDestX = dests.Min(d => d.X);
@@ -196,7 +206,7 @@ static class DrawingParser
                 var szm = Regex.Match(d.T, @"^\s*(\d+(?:[./]\d+)*\s*(?:""|”|″|A|''|inch|nch|in)?)", RegexOptions.IgnoreCase); if (szm.Success) gl.Size = Regex.Replace(szm.Groups[1].Value.Replace("”", "\"").Replace("″", "\"").Replace("''", "\""), @"\s*(inch|nch|in)$", "\"", RegexOptions.IgnoreCase).Trim();
                 if (id.ToUpperInvariant().Contains("-SG-")) sgHits++; if (id.ToUpperInvariant().Contains("-BG-")) bgHits++;
                 // component: 目的地正下方
-                var comp = ch.Where(c => c != d && c.Y > d.Y + 0.3 * d.S && c.Y < d.Y + 2.4 * d.S && XOverlap(c, d, d.S) && !rxDest.IsMatch(c.T))
+                var comp = ch.Where(c => c != d && c.Y > d.Y + 0.3 * d.S && c.Y < d.Y + 2.4 * d.S && XOverlap(c, d, d.S) && !rxDest.IsMatch(c.T) && !Regex.IsMatch(c.T.Trim(), @"^(\d{1,2}F|L\.?\d{2})$"))
                              .OrderBy(c => c.Y).FirstOrDefault();
                 if (comp != null) gl.Component = StripParen(comp.T);
                 // source: 同列左側
