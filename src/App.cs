@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.6.0.0")]
 
 static class Program
 {
-    public const string Version = "8.5";
+    public const string Version = "8.6";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -681,30 +681,21 @@ class MainForm : Form
 
     string Kind { get { return cbKind.Value; } }
 
-    // ---- 設備負責人：名單依廠區存在本機 (后里預設＝常用設備聯絡資訊)，「更新設備」可新增 / 隱藏 ----
-    // AREA/DEPT → 群組
-    static string[] GroupsFor(string area)
+    // ---- 設備負責人：名單 (S 槽共用) 每人有「製程區」+「機台類型」；依 AREA/DEPT 含哪個製程區來挑 ----
+    // 對不到任何製程區 (或沒有 AREA/DEPT) → 列出全部 (含主辦)
+    static string Norm(string s) { return System.Text.RegularExpressions.Regex.Replace((s ?? "").ToUpperInvariant(), @"[\s_\-]", ""); }
+    public static List<string> MatchedAreas(string area)
     {
-        string a = (area ?? "").ToUpperInvariant();
-        if (a.Contains("DRY ETCH") || a.Contains("DRYETCH")) return new[] { "MESA", "天空", "VIGUS" };
-        if (a.Contains("WET")) return new[] { "酸槽" };
-        if (a.Contains("CVD")) return new[] { "CVD" };
-        if (a.Contains("DIFF")) return new[] { "爐管", "大爐管" };
-        if (a.Contains("PVD")) return new[] { "PVD" };
-        if (a.Contains("IMP")) return new[] { "IMP" };
-        return null;
+        var all = Roster.Load(Roster.Contact, ControlTable.Site).Where(e => !e.Hidden).ToList();
+        string a = Norm(area);
+        if (a == "") return new List<string>();
+        return all.Select(e => e.Area).Where(x => x != "" && x != "主辦" && a.Contains(Norm(x))).Distinct().ToList();
     }
     public static List<string> ContactList(string area)
     {
         var all = Roster.Load(Roster.Contact, ControlTable.Site).Where(e => !e.Hidden).ToList();
-        var g = GroupsFor(area);
-        // 自己新增的製程區：名稱出現在 AREA/DEPT 裡也算 (例：新增「PHOTO」，AREA/DEPT = PHOTO)
-        if (!string.IsNullOrEmpty(area))
-        {
-            var extra = all.Select(e => e.Group).Distinct().Where(x => x != "" && area.ToUpperInvariant().Contains(x.ToUpperInvariant())).ToList();
-            if (extra.Count > 0) g = (g ?? new string[0]).Concat(extra).Distinct().ToArray();
-        }
-        return all.Where(e => g == null || g.Contains(e.Group)).Select(e => e.Display).ToList();
+        var hit = MatchedAreas(area);
+        return all.Where(e => hit.Count == 0 || hit.Contains(e.Area)).Select(e => e.Display).ToList();
     }
     // 「更新焊機」「更新設備」：編輯目前廠區的名單，關掉後主頁選單跟著更新
     void EditRoster(string kind)
@@ -721,14 +712,14 @@ class MainForm : Form
 
     void FillContacts(string area)
     {
-        var g = GroupsFor(area);
+        var hit = MatchedAreas(area);
         var list = ContactList(area);
         string cur = tbTo.Text;
         tbTo.Items.Clear();
         foreach (var x in list) tbTo.Items.Add(x);
         if (!list.Contains(cur)) tbTo.Text = "";
         if (list.Count == 0) { Log(ControlTable.Site + " 的設備人選名單是空的，可以用右上角「更新設備」新增，或直接輸入"); return; }
-        if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (g == null ? " (對不到設備群組，列出全部人選)" : " → 設備人選：" + string.Join("、", g)));
+        if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (hit.Count == 0 ? " (對不到製程區，列出全部人選)" : " → 製程區：" + string.Join("、", hit)));
     }
 
     // 焊機廠商 → 焊機序號：名單依廠區存在本機，「更新焊機」可新增 / 隱藏 (隱藏的不列出)

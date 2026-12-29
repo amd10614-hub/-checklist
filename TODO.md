@@ -30,7 +30,7 @@
 
 ## 設備負責人名單
 - 內建名單來自 tools/常用設備聯絡資訊新.xlsx；名單有變動時，換掉這個檔案後執行 `python tools/make_contacts.py` 再重新編譯
-- AREA/DEPT 對照：DRY ETCH→MESA/天空/VIGUS、WET→酸槽、CVD→CVD、DIFFUSION→爐管/大爐管、PVD→PVD、IMP→IMP；單線圖讀不到時改看管控表 TYPE 欄；都對不到就列全部 (含主辦)
+- v8.6 起名單有兩層：製程區 (AREA/DEPT 會出現的字，例 DRY ETCH、WET、DIFFUSION) + 機台類型 (MESA、VIGUS、AMAT…)；AREA/DEPT 含哪個製程區就列哪個製程區的人；單線圖讀不到時改看管控表 TYPE 欄；都對不到就列全部 (含主辦)
 
 ## 銅鑼資料 (待提供)
 - [ ] 銅鑼的焊機廠商 / 焊機序號清單 (2026/12/28 給的「銲機序號.docx」是后里的)

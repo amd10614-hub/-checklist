@@ -11,15 +11,16 @@ using System.Windows.Forms;
 
 // 焊機 / 設備負責人名單：大家共用，存在 S 槽的兩個 Excel
 //   Checklist焊機名單.xlsx      (工作表：后里、銅鑼；欄：廠商、型號、狀態)
-//   Checklist設備聯絡資訊.xlsx  (工作表：后里、銅鑼；欄：製程區、名字、電話、狀態)
+//   Checklist設備聯絡資訊.xlsx  (工作表：后里、銅鑼；欄：製程區、機台類型、名字、電話、狀態)
+//   製程區 = AREA/DEPT 會出現的字 (DRY ETCH、WET、DIFFUSION…)，主頁靠它挑人；機台類型 = MESA、VIGUS、AMAT… 只是分類
 // 新增 / 刪除 / 隱藏都直接改這兩個檔；也可以直接用 Excel 開來改 (狀態填「隱藏」就不列出)
 // S 槽連不到時用本機備份 (%LOCALAPPDATA%\ChecklistFiller)，可以看不能改
 class RosterEntry
 {
-    public string Group = "", Name = "", Value = "";   // 焊機：Name=廠商 Value=型號；設備：Group=製程區 Name=名字 Value=電話
+    public string Area = "", Group = "", Name = "", Value = "";   // 焊機：Name=廠商 Value=型號；設備：Area=製程區 Group=機台類型 Name=名字 Value=電話
     public bool Hidden;
     public string Display { get { return Value == "" ? Name : Name + "/" + Value; } }
-    public string Key { get { return Group + "\t" + Name; } }
+    public string Key { get { return Area + "\t" + Group + "\t" + Name; } }
 }
 
 static class Roster
@@ -33,7 +34,22 @@ static class Roster
     public static string SharedFile(string kind) { return Path.Combine(SharedDir, FileName(kind)); }
     static string LocalFile(string kind) { return Path.Combine(LocalDir, FileName(kind)); }
     public static bool SharedOk { get { try { return Directory.Exists(SharedDir); } catch { return false; } } }
-    static string[] Header(string kind) { return kind == Welder ? new[] { "廠商", "型號", "狀態" } : new[] { "製程區", "名字", "電話", "狀態" }; }
+    static string[] Header(string kind) { return kind == Welder ? new[] { "廠商", "型號", "狀態" } : new[] { "製程區", "機台類型", "名字", "電話", "狀態" }; }
+    // 舊資料 (只有機台類型) 補製程區
+    public static string AreaOf(string type)
+    {
+        switch ((type ?? "").Trim().ToUpperInvariant())
+        {
+            case "MESA": case "天空": case "VIGUS": return "DRY ETCH";
+            case "酸槽": return "WET";
+            case "CVD": return "CVD";
+            case "爐管": case "大爐管": return "DIFFUSION";
+            case "PVD": return "PVD";
+            case "IMP": return "IMP";
+            case "主辦": return "主辦";
+        }
+        return "";
+    }
 
     // ---- 內建預設 (只有后里有) ----
     static readonly string[][] DefaultWelders =
@@ -56,7 +72,7 @@ static class Roster
                 {
                     if (line.StartsWith("#") || line.Trim() == "") continue;
                     var p = line.Split('\t');
-                    if (p.Length >= 2) list.Add(new RosterEntry { Group = p[0].Trim(), Name = p[1].Trim(), Value = p.Length > 2 ? p[2].Trim() : "" });
+                    if (p.Length >= 2) list.Add(new RosterEntry { Area = AreaOf(p[0]), Group = p[0].Trim(), Name = p[1].Trim(), Value = p.Length > 2 ? p[2].Trim() : "" });
                 }
             }
         }
@@ -72,14 +88,15 @@ static class Roster
         foreach (var sh in x.SheetNames)
         {
             var list = new List<RosterEntry>();
-            bool first = true;
+            bool first = true, newFmt = false;
             foreach (var row in x.Rows(sh))
             {
-                if (first) { first = false; continue; }   // 表頭
                 Func<int, string> c = i => { string v; return row.Value.TryGetValue(i, out v) ? (v ?? "").Trim() : ""; };
+                if (first) { first = false; newFmt = c(1) == "機台類型"; continue; }   // 表頭 (舊格式沒有「機台類型」欄)
                 var e = kind == Welder
                     ? new RosterEntry { Name = c(0), Value = c(1), Hidden = c(2) == "隱藏" }
-                    : new RosterEntry { Group = c(0), Name = c(1), Value = c(2), Hidden = c(3) == "隱藏" };
+                    : newFmt ? new RosterEntry { Area = c(0), Group = c(1), Name = c(2), Value = c(3), Hidden = c(4) == "隱藏" }
+                             : new RosterEntry { Area = AreaOf(c(0)), Group = c(0), Name = c(1), Value = c(2), Hidden = c(3) == "隱藏" };
                 if (e.Name != "") list.Add(e);
             }
             all[sh] = list;
@@ -116,10 +133,18 @@ static class Roster
         if (!SharedOk) return;
         foreach (var kind in new[] { Welder, Contact })
         {
-            if (File.Exists(SharedFile(kind))) continue;
-            try { Write(kind, LoadAll(kind)); log("已在 S 槽建立共用名單：" + SharedFile(kind)); }
+            bool exists = File.Exists(SharedFile(kind));
+            if (exists && (kind == Welder || HasTypeColumn(SharedFile(kind)))) continue;
+            try { Write(kind, LoadAll(kind)); log((exists ? "已把共用名單改成新格式 (加上製程區)：" : "已在 S 槽建立共用名單：") + SharedFile(kind)); }
             catch (Exception ex) { log("⚠ 建立共用名單失敗：" + ex.Message); }
         }
+    }
+
+    static bool HasTypeColumn(string path)
+    {
+        try { var x = new XlsxReader(path); foreach (var sh in x.SheetNames) foreach (var r in x.Rows(sh)) { string v; return r.Value.TryGetValue(1, out v) && v == "機台類型"; } }
+        catch { }
+        return true;
     }
 
     // ---- 改：先讀最新的共用檔，只套用這次的改動再寫回 (別人同時改的不會被蓋掉) ----
@@ -140,11 +165,11 @@ static class Roster
             List<RosterEntry> l; if (!all.TryGetValue(s, out l)) l = new List<RosterEntry>();
             var rows = new List<string[]> { Header(kind) };
             foreach (var e in l)
-                rows.Add(kind == Welder ? new[] { e.Name, e.Value, e.Hidden ? "隱藏" : "顯示" } : new[] { e.Group, e.Name, e.Value, e.Hidden ? "隱藏" : "顯示" });
+                rows.Add(kind == Welder ? new[] { e.Name, e.Value, e.Hidden ? "隱藏" : "顯示" } : new[] { e.Area, e.Group, e.Name, e.Value, e.Hidden ? "隱藏" : "顯示" });
             sheets.Add(new KeyValuePair<string, List<string[]>>(s, rows));
         }
         string sf = SharedFile(kind), tmp = sf + "." + Environment.UserName + ".tmp";
-        SimpleXlsx.Write(tmp, sheets, kind == Welder ? new double[] { 16, 26, 8 } : new double[] { 12, 14, 24, 8 });
+        SimpleXlsx.Write(tmp, sheets, kind == Welder ? new double[] { 16, 26, 8 } : new double[] { 14, 12, 14, 24, 8 });
         for (int i = 0; ; i++)
         {
             try { if (File.Exists(sf)) File.Replace(tmp, sf, null); else File.Move(tmp, sf); break; }
@@ -315,7 +340,8 @@ class RosterForm : Form
     readonly string kind, site;
     List<RosterEntry> list;
     readonly CheckList lv = new CheckList { Dock = DockStyle.Fill };
-    readonly RoundCombo cbGroup = new RoundCombo(null, true) { Dock = DockStyle.Fill };
+    readonly RoundCombo cbGroup = new RoundCombo(null, true) { Dock = DockStyle.Fill };   // 設備：製程區 (篩選 + 新增用)
+    readonly RoundCombo cbType = new RoundCombo(null, true) { Dock = DockStyle.Fill };    // 設備：機台類型 (新增用)
     readonly RoundText tbName = new RoundText(), tbValue = new RoundText();
     const string All = "(全部)";
     public bool Changed;
@@ -329,7 +355,7 @@ class RosterForm : Form
         Font = owner.Font; Icon = owner.Icon; BackColor = Ui.Bg; StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable; MinimizeBox = false; MaximizeBox = true; ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(Ui.S(isC ? 700 : 600), Ui.S(600)); MinimumSize = new Size(Ui.S(560), Ui.S(460));
+        ClientSize = new Size(Ui.S(isC ? 820 : 600), Ui.S(600)); MinimumSize = new Size(Ui.S(isC ? 720 : 560), Ui.S(460));
 
         // 整個視窗用表格排版：大小改變時自動伸縮
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(Ui.S(14)), BackColor = Ui.Bg };
@@ -351,15 +377,15 @@ class RosterForm : Form
             row.Controls.Add(new Label { Text = "製程區 (AREA/DEPT)", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(10), 0) }, 0, 0);
             cbGroup.Margin = new Padding(0);
             row.Controls.Add(cbGroup, 1, 0);
-            row.Controls.Add(new Label { Text = "沒有的製程區直接打字就會新增", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Sub, Margin = new Padding(Ui.S(10), 0, 0, 0) }, 2, 0);
+            row.Controls.Add(new Label { Text = "= AREA/DEPT 會出現的字 (DRY ETCH、WET…)；沒有的直接打字新增", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Sub, Margin = new Padding(Ui.S(10), 0, 0, 0) }, 2, 0);
             root.Controls.Add(row, 0, 0);
             RefreshGroups(All);
-            cbGroup.SelectedIndexChanged += (s, e) => { if (!filling) Fill(); };
+            cbGroup.SelectedIndexChanged += (s, e) => { if (!filling) { Fill(); RefreshTypes(); } };
         }
 
         // 清單
         lv.Margin = new Padding(0);
-        if (isC) { lv.Headers = new[] { "製程區", "名字", "電話", "狀態" }; lv.Widths = new[] { 1.2f, 1.4f, 2.2f, 0.8f }; }
+        if (isC) { lv.Headers = new[] { "製程區", "機台類型", "名字", "電話", "狀態" }; lv.Widths = new[] { 1.3f, 1.1f, 1.3f, 2.0f, 0.8f }; }
         else { lv.Headers = new[] { "廠商", "型號", "狀態" }; lv.Widths = new[] { 1.4f, 2.6f, 0.8f }; }
         root.Controls.Add(lv, 0, 1);
 
@@ -378,7 +404,9 @@ class RosterForm : Form
 
         // 新增 (圓角白框) + 完成
         var add = new RoundPanel { Dock = DockStyle.Fill, Radius = 10, Fill = Color.White, Border = Ui.Gray2, Margin = new Padding(0, Ui.S(4), 0, 0), Padding = new Padding(Ui.S(2)) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 2, BackColor = Color.White, Padding = new Padding(Ui.S(12), Ui.S(6), Ui.S(12), Ui.S(8)) };
+        int off = isC ? 2 : 0;   // 設備多「機台類型」兩欄
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6 + off, RowCount = 2, BackColor = Color.White, Padding = new Padding(Ui.S(12), Ui.S(6), Ui.S(12), Ui.S(8)) };
+        if (isC) { grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30)); }
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -388,17 +416,23 @@ class RosterForm : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Ui.S(26)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var title = new Label { Text = "新增" + (isC ? "人員 (加到上面選的製程區)" : "焊機"), AutoSize = true, ForeColor = Ui.Sub, Anchor = AnchorStyles.Left };
-        grid.Controls.Add(title, 0, 0); grid.SetColumnSpan(title, 6);
-        grid.Controls.Add(new Label { Text = isC ? "名字" : "廠商", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, 0, 1);
-        tbName.Dock = DockStyle.Fill; tbName.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbName, 1, 1);
-        grid.Controls.Add(new Label { Text = isC ? "電話" : "型號", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, 2, 1);
-        tbValue.Dock = DockStyle.Fill; tbValue.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbValue, 3, 1);
+        grid.Controls.Add(title, 0, 0); grid.SetColumnSpan(title, 6 + off);
+        if (isC)
+        {
+            grid.Controls.Add(new Label { Text = "機台類型", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, 0, 1);
+            cbType.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(cbType, 1, 1);
+        }
+        grid.Controls.Add(new Label { Text = isC ? "名字" : "廠商", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, off + 0, 1);
+        tbName.Dock = DockStyle.Fill; tbName.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbName, off + 1, 1);
+        grid.Controls.Add(new Label { Text = isC ? "電話" : "型號", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, off + 2, 1);
+        tbValue.Dock = DockStyle.Fill; tbValue.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbValue, off + 3, 1);
         var bAdd = new FlatButton { Text = "新增", Base = Ui.Blue2, Hover = Ui.Blue3, Size = new Size(Ui.S(80), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, Ui.S(8), 0), Enabled = ok };
         var bDone = new FlatButton { Text = "完成", Base = Ui.Green2, Hover = Ui.Green3, Size = new Size(Ui.S(80), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
         bAdd.Click += (s, e) => Add();
         bDone.Click += (s, e) => Close();
-        grid.Controls.Add(bAdd, 4, 1);
-        grid.Controls.Add(bDone, 5, 1);
+        grid.Controls.Add(bAdd, off + 4, 1);
+        grid.Controls.Add(bDone, off + 5, 1);
+        if (isC) RefreshTypes();
         add.Controls.Add(grid);
         root.Controls.Add(add, 0, 3);
         tbValue.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Add(); e.SuppressKeyPress = true; } };
@@ -411,10 +445,18 @@ class RosterForm : Form
     void RefreshGroups(string keep)
     {
         filling = true;
-        var groups = list.Select(e => e.Group).Where(g => g != "").Distinct().ToList();
+        var groups = list.Select(e => e.Area).Where(g => g != "").Distinct().ToList();
         cbGroup.Items.Clear(); cbGroup.Items.Add(All); foreach (var g in groups) cbGroup.Items.Add(g);
         cbGroup.Text = keep;
         filling = false;
+    }
+    // 機台類型選單：列出目前製程區底下已有的類型
+    void RefreshTypes()
+    {
+        string a = CurGroup, keep = cbType.Text;
+        cbType.Items.Clear();
+        foreach (var t in list.Where(e => a == "" || e.Area == a).Select(e => e.Group).Where(t => t != "").Distinct()) cbType.Items.Add(t);
+        cbType.Text = cbType.Items.Contains(keep) ? keep : "";
     }
     string CurGroup { get { var g = cbGroup.Text.Trim(); return g == All ? "" : g; } }
 
@@ -422,13 +464,13 @@ class RosterForm : Form
     {
         bool isC = kind == Roster.Contact;
         string g = isC ? CurGroup : "";
-        if (isC && g != "" && !list.Any(e => e.Group == g)) g = "";   // 打的是新製程區 → 先列全部
+        if (isC && g != "" && !list.Any(e => e.Area == g)) g = "";   // 打的是新製程區 → 先列全部
         lv.Clear();
         foreach (var e in list)
         {
-            if (isC && g != "" && e.Group != g) continue;
+            if (isC && g != "" && e.Area != g) continue;
             var st = e.Hidden ? "隱藏" : "顯示";
-            lv.Add(isC ? new[] { e.Group, e.Name, e.Value, st } : new[] { e.Name, e.Value, st }, e, e.Hidden);
+            lv.Add(isC ? new[] { e.Area, e.Group, e.Name, e.Value, st } : new[] { e.Name, e.Value, st }, e, e.Hidden);
         }
     }
 
@@ -458,17 +500,18 @@ class RosterForm : Form
     void Add()
     {
         bool isC = kind == Roster.Contact;
-        string n = tbName.Text.Trim(), v = tbValue.Text.Trim(), g = isC ? CurGroup : "";
+        string n = tbName.Text.Trim(), v = tbValue.Text.Trim(), a = isC ? CurGroup : "", t = isC ? cbType.Text.Trim() : "";
         if (n == "") { MessageBox.Show(this, "請填" + (isC ? "名字" : "廠商") + "。", Text); return; }
-        if (isC && g == "") { MessageBox.Show(this, "請先選或打一個製程區。", Text); return; }
+        if (isC && a == "") { MessageBox.Show(this, "請先在上面選或打一個製程區 (AREA/DEPT)。", Text); return; }
+        if (isC && t == "") { MessageBox.Show(this, "請選或打機台類型 (例：MESA、AMAT)。", Text); return; }
         if (!Save(l =>
         {
-            var dup = l.FirstOrDefault(e => e.Group == g && e.Name == n);
+            var dup = l.FirstOrDefault(e => e.Area == a && e.Group == t && e.Name == n);
             if (dup != null) { dup.Value = v; dup.Hidden = false; }
-            else l.Add(new RosterEntry { Group = g, Name = n, Value = v });
+            else l.Add(new RosterEntry { Area = a, Group = t, Name = n, Value = v });
         })) return;
         tbName.Text = tbValue.Text = "";
-        if (isC) RefreshGroups(g);
+        if (isC) { RefreshGroups(a); RefreshTypes(); cbType.Text = t; }
         Fill(); tbName.Box.Focus();
     }
     bool Save(Action<List<RosterEntry>> change)
