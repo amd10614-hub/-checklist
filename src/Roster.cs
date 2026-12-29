@@ -252,13 +252,14 @@ class CheckList : Control
     public readonly List<object> Tags = new List<object>();
     public readonly List<bool> Dim = new List<bool>();   // 灰字 (隱藏的項目)
     public readonly HashSet<int> Checked = new HashSet<int>();
+    public event EventHandler CheckedChanged;
     public string[] Headers = new string[0];
     public float[] Widths = new float[0];               // 欄寬比例
     int top, hover = -1;
     int RowH { get { return Ui.S(30); } }
     int HeadH { get { return Ui.S(34); } }
     public CheckList() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; }
-    public void Clear() { Rows.Clear(); Tags.Clear(); Dim.Clear(); Checked.Clear(); top = 0; Invalidate(); }
+    public void Clear() { Rows.Clear(); Tags.Clear(); Dim.Clear(); Checked.Clear(); top = 0; Invalidate(); if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty); }
     public void Add(string[] cells, object tag, bool dim) { Rows.Add(cells); Tags.Add(tag); Dim.Add(dim); Invalidate(); }
     public IEnumerable<object> CheckedTags { get { return Checked.OrderBy(i => i).Select(i => Tags[i]); } }
     int VisibleRows { get { return Math.Max(1, (Height - HeadH - Ui.S(6)) / RowH); } }
@@ -335,6 +336,7 @@ class CheckList : Control
         if (h == -2) { if (Checked.Count == Rows.Count) Checked.Clear(); else for (int i = 0; i < Rows.Count; i++) Checked.Add(i); }
         else if (h >= 0) { if (!Checked.Remove(h)) Checked.Add(h); }
         Invalidate();
+        if (h != -1 && CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
     }
     protected override void OnMouseWheel(MouseEventArgs e) { top = Math.Max(0, Math.Min(Rows.Count - VisibleRows, top - Math.Sign(e.Delta) * 3)); Invalidate(); }
 }
@@ -351,6 +353,8 @@ class RosterForm : Form
     const string All = "(全部)";
     public bool Changed;
     bool filling;
+    FlatButton bAdd; Label addTitle;
+    RosterEntry editing;   // 只勾一筆時 = 這筆 (「新增」變「修改」)
 
     public RosterForm(string kind, string site, Form owner)
     {
@@ -397,14 +401,14 @@ class RosterForm : Form
         // 勾選 → 隱藏 / 顯示 / 刪除
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, Ui.S(10), 0, 0), Margin = new Padding(0) };
         Func<string, Color, Color, FlatButton> mk = (t, c1, c2) => new FlatButton { Text = t, Base = c1, Hover = c2, Size = new Size(Ui.S(104), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Margin = new Padding(0, 0, Ui.S(10), 0), Enabled = ok };
-        var bHide = mk("隱藏勾選", Ui.Gray3, Color.FromArgb(52, 61, 64));
-        var bShow = mk("顯示勾選", Ui.Green2, Ui.Green3);
-        var bDel = mk("刪除勾選", Ui.Red1, Ui.Red2);
+        var bHide = mk("隱藏", Ui.Gray3, Color.FromArgb(52, 61, 64));
+        var bShow = mk("顯示", Ui.Green2, Ui.Green3);
+        var bDel = mk("刪除", Ui.Red1, Ui.Red2);
         bHide.Click += (s, e) => SetHidden(true);
         bShow.Click += (s, e) => SetHidden(false);
         bDel.Click += (s, e) => Delete();
         bar.Controls.AddRange(new Control[] { bHide, bShow, bDel });
-        bar.Controls.Add(new Label { Text = "點一下列就能勾選，點表頭的框可全選", AutoSize = true, ForeColor = Ui.Sub, Margin = new Padding(Ui.S(4), Ui.S(9), 0, 0) });
+        bar.Controls.Add(new Label { Text = "點一下列就能勾選，點表頭的框可全選；只勾一筆可以在下面修改", AutoSize = true, ForeColor = Ui.Sub, Margin = new Padding(Ui.S(4), Ui.S(9), 0, 0) });
         root.Controls.Add(bar, 0, 2);
 
         // 新增 (圓角白框) + 完成
@@ -420,7 +424,7 @@ class RosterForm : Form
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Ui.S(26)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var title = new Label { Text = "新增" + (isC ? "人員 (加到上面選的製程區)" : "焊機"), AutoSize = true, ForeColor = Ui.Sub, Anchor = AnchorStyles.Left };
+        var title = addTitle = new Label { Text = AddTitle(), AutoSize = true, ForeColor = Ui.Sub, Anchor = AnchorStyles.Left };
         grid.Controls.Add(title, 0, 0); grid.SetColumnSpan(title, 6 + off);
         if (isC)
         {
@@ -431,19 +435,70 @@ class RosterForm : Form
         tbName.Dock = DockStyle.Fill; tbName.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbName, off + 1, 1);
         grid.Controls.Add(new Label { Text = isC ? "電話" : "型號", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Ui.Ink, Margin = new Padding(0, 0, Ui.S(6), 0) }, off + 2, 1);
         tbValue.Dock = DockStyle.Fill; tbValue.Margin = new Padding(0, Ui.S(4), Ui.S(12), Ui.S(4)); grid.Controls.Add(tbValue, off + 3, 1);
-        var bAdd = new FlatButton { Text = "新增", Base = Ui.Blue2, Hover = Ui.Blue3, Size = new Size(Ui.S(80), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, Ui.S(8), 0), Enabled = ok };
+        bAdd = new FlatButton { Text = "新增", Base = Ui.Blue2, Hover = Ui.Blue3, Size = new Size(Ui.S(80), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, Ui.S(8), 0), Enabled = ok };
         var bDone = new FlatButton { Text = "完成", Base = Ui.Green2, Hover = Ui.Green3, Size = new Size(Ui.S(80), Ui.S(34)), Font = new Font(Ui.FontName, 10f, FontStyle.Bold), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
-        bAdd.Click += (s, e) => Add();
+        bAdd.Click += (s, e) => { if (editing != null) Edit(); else Add(); };
+        lv.CheckedChanged += (s, e) => OnPick();
         bDone.Click += (s, e) => Close();
         grid.Controls.Add(bAdd, off + 4, 1);
         grid.Controls.Add(bDone, off + 5, 1);
         if (isC) RefreshTypes();
         add.Controls.Add(grid);
         root.Controls.Add(add, 0, 3);
-        tbValue.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Add(); e.SuppressKeyPress = true; } };
+        tbValue.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { if (editing != null) Edit(); else Add(); e.SuppressKeyPress = true; } };
         KeyPreview = true; KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
         Shown += (s, e) => { ActiveControl = lv; };   // 一打開不要反白製程區的字
 
+        Fill();
+    }
+
+    string AddTitle()
+    {
+        bool isC = kind == Roster.Contact;
+        return editing != null ? "修改這一筆 (改好按「修改」)" : "新增" + (isC ? "人員 (加到上面選的製程區)" : "焊機");
+    }
+    // 只勾一筆 → 把它的內容帶到下面的欄位，「新增」變「修改」；其他情況回到新增
+    void OnPick()
+    {
+        bool isC = kind == Roster.Contact;
+        var sel = lv.CheckedTags.Cast<RosterEntry>().ToList();
+        var was = editing;
+        editing = sel.Count == 1 ? sel[0] : null;
+        if (editing != null)
+        {
+            if (isC) { filling = true; cbGroup.Text = editing.Area; filling = false; RefreshTypes(); cbType.Text = editing.Group; }
+            tbName.Text = editing.Name; tbValue.Text = editing.Value;
+        }
+        else if (was != null)
+        {
+            if (isC) { cbType.Text = ""; }
+            tbName.Text = tbValue.Text = "";
+        }
+        if (bAdd != null) { bAdd.Text = editing != null ? "修改" : "新增"; bAdd.Base = editing != null ? Ui.Yellow2 : Ui.Blue2; bAdd.Hover = editing != null ? Ui.Yellow3 : Ui.Blue3; bAdd.Invalidate(); }
+        if (addTitle != null) addTitle.Text = AddTitle();
+    }
+    void Edit()
+    {
+        bool isC = kind == Roster.Contact;
+        var old = editing;
+        string n = tbName.Text.Trim(), v = tbValue.Text.Trim(), a = isC ? CurGroup : "", t = isC ? cbType.Text.Trim() : "";
+        if (n == "") { MessageBox.Show(this, "請填" + (isC ? "名字" : "廠商") + "。", Text); return; }
+        if (isC && (a == "" || t == "")) { MessageBox.Show(this, "製程區和機台類型都要填。", Text); return; }
+        Func<string, string, string> line = (label, x) => label + "：" + (x == "" ? "(空白)" : x);
+        string before = isC ? string.Join("\n", line("製程區", old.Area), line("機台類型", old.Group), line("名字", old.Name), line("電話", old.Value))
+                            : string.Join("\n", line("廠商", old.Name), line("型號", old.Value));
+        string after = isC ? string.Join("\n", line("製程區", a), line("機台類型", t), line("名字", n), line("電話", v))
+                           : string.Join("\n", line("廠商", n), line("型號", v));
+        if (before == after) { MessageBox.Show(this, "內容沒有變動。", Text); return; }
+        if (MessageBox.Show(this, "確定要修改這一筆？(大家的名單都會跟著改)\n\n【修改前】\n" + before + "\n\n【修改後】\n" + after, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        string key = old.Key;
+        if (!Save(l =>
+        {
+            var e = l.FirstOrDefault(x => x.Key == key);
+            if (e == null) throw new InvalidOperationException("這筆資料已經被別人刪掉或改掉了，請重新開啟視窗。");
+            e.Area = a; e.Group = t; e.Name = n; e.Value = v;
+        })) return;
+        if (isC) RefreshGroups(All);
         Fill();
     }
 
