@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.5.0.0")]
 
 static class Program
 {
-    public const string Version = "8.4";
+    public const string Version = "8.5";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -243,7 +243,7 @@ class RoundCombo : RoundPanel
         MouseEnter += (s, e) => { hot = true; Invalidate(); };
         MouseLeave += (s, e) => { hot = false; Invalidate(); };
     }
-    public override string Text { get { return box.Text; } set { box.Text = value ?? ""; sel = Items.IndexOf(box.Text); } }
+    public override string Text { get { return box.Text; } set { box.Text = value ?? ""; sel = Items.IndexOf(box.Text); box.SelectionStart = box.Text.Length; box.SelectionLength = 0; Invalidate(); } }
     public int SelectedIndex
     {
         get { return sel; }
@@ -709,7 +709,7 @@ class MainForm : Form
     // 「更新焊機」「更新設備」：編輯目前廠區的名單，關掉後主頁選單跟著更新
     void EditRoster(string kind)
     {
-        using (var f = new RosterForm(kind, ControlTable.Site, Font))
+        using (var f = new RosterForm(kind, ControlTable.Site, this))
         {
             f.ShowDialog(this);
             if (!f.Changed) return;
@@ -882,6 +882,7 @@ class MainForm : Form
         catch (Exception ex) { Log("讀取氣體工法表失敗，改用內建：" + ex.Message); }
         Log("氣體工法表：" + MethodTable.Source + " (" + MethodTable.Map.Count + " 種氣體)");
         LoadSettings();
+        System.Threading.ThreadPool.QueueUserWorkItem(_ => Roster.EnsureShared(m => { try { BeginInvoke((MethodInvoker)(() => Log(m))); } catch { } }));   // S 槽還沒有共用名單就建立
         FindDefaultControlAsync();
         ShowWhatsNew();
         CheckUpdate(false);
