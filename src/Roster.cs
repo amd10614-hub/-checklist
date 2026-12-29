@@ -6,7 +6,8 @@ using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 
-// 焊機 / 設備負責人名單：依廠區分開存在本機 (%LOCALAPPDATA%\ChecklistFiller\焊機_后里.tsv …)
+// 焊機 / 設備負責人名單：大家共用，存在 S 槽 (SharedDir\焊機_后里.tsv、設備_銅鑼.tsv …)
+// S 槽連不到時用本機備份 (%LOCALAPPDATA%\ChecklistFiller)，可以看不能改
 // 第一次用時從內建資料 (后里) 建立；可以新增、隱藏 / 顯示，隱藏的在主頁選單看不到
 class RosterEntry
 {
@@ -18,8 +19,12 @@ class RosterEntry
 static class Roster
 {
     public const string Welder = "焊機", Contact = "設備";
-    static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChecklistFiller"); } }
-    static string FileOf(string kind, string site) { return Path.Combine(Dir, kind + "_" + site + ".tsv"); }
+    public const string DefaultSharedDir = @"S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光材證\資訊";
+    public static string SharedDir { get { return Environment.GetEnvironmentVariable("CHECKLIST_SHARED") ?? DefaultSharedDir; } }   // 環境變數只給測試用
+    static string LocalDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChecklistFiller"); } }
+    static string SharedFile(string kind, string site) { return Path.Combine(SharedDir, kind + "_" + site + ".tsv"); }
+    static string LocalFile(string kind, string site) { return Path.Combine(LocalDir, kind + "_" + site + ".tsv"); }
+    public static bool SharedOk { get { try { return Directory.Exists(SharedDir); } catch { return false; } } }
 
     // 內建預設 (只有后里有)
     static readonly string[][] DefaultWelders =
@@ -50,12 +55,33 @@ static class Roster
         return list;
     }
 
+    // 讀取順序：S 槽 → 本機備份 → 內建預設；讀到 S 槽就順便更新本機備份
     public static List<RosterEntry> Load(string kind, string site)
     {
-        string f = FileOf(kind, site);
-        if (!File.Exists(f)) return Defaults(kind, site);
+        string sf = SharedFile(kind, site), lf = LocalFile(kind, site);
+        try
+        {
+            if (File.Exists(sf))
+            {
+                var text = ReadShared(sf);
+                try { Directory.CreateDirectory(LocalDir); File.WriteAllText(lf, text, new UTF8Encoding(true)); } catch { }
+                return Parse(text);
+            }
+        }
+        catch { }
+        if (File.Exists(lf)) return Parse(File.ReadAllText(lf, Encoding.UTF8));
+        return Defaults(kind, site);
+    }
+    static string ReadShared(string f)
+    {
+        for (int i = 0; ; i++)
+            try { using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var rd = new StreamReader(fs, Encoding.UTF8)) return rd.ReadToEnd(); }
+            catch (IOException) { if (i >= 4) throw; System.Threading.Thread.Sleep(300); }
+    }
+    static List<RosterEntry> Parse(string text)
+    {
         var list = new List<RosterEntry>();
-        foreach (var line in File.ReadAllLines(f, Encoding.UTF8))
+        foreach (var line in text.Replace("\r", "").Split('\n'))
         {
             if (line.StartsWith("#") || line.Trim() == "") continue;
             var p = line.Split('\t');
@@ -64,12 +90,21 @@ static class Roster
         }
         return list;
     }
-    public static void Save(string kind, string site, List<RosterEntry> list)
+    // 修改：每次先讀最新的共用檔，套用這次的改動再寫回 (別人同時改的也不會被蓋掉)
+    public static List<RosterEntry> Update(string kind, string site, Action<List<RosterEntry>> change)
     {
-        Directory.CreateDirectory(Dir);
-        var sb = new StringBuilder("# " + (kind == Welder ? "(空)\t廠商\t型號" : "製程區\t名字\t電話") + "\t隱藏(1)\n");
+        if (!SharedOk) throw new IOException("連不到共用資料夾 " + SharedDir + "，暫時不能修改名單");
+        var list = Load(kind, site);
+        change(list);
+        var sb = new StringBuilder("# " + (kind == Welder ? "(空)\t廠商\t型號" : "製程區\t名字\t電話") + "\t隱藏(1)　(Checklist 填表工具共用名單)\n");
         foreach (var e in list) sb.Append(Clean(e.Group) + "\t" + Clean(e.Name) + "\t" + Clean(e.Value) + "\t" + (e.Hidden ? "1" : "0") + "\n");
-        File.WriteAllText(FileOf(kind, site), sb.ToString(), new UTF8Encoding(true));
+        string text = sb.ToString(), sf = SharedFile(kind, site), tmp = sf + "." + Environment.UserName + ".tmp";
+        File.WriteAllText(tmp, text, new UTF8Encoding(true));
+        for (int i = 0; ; i++)
+            try { if (File.Exists(sf)) File.Replace(tmp, sf, null); else File.Move(tmp, sf); break; }
+            catch (IOException) { if (i >= 5) { try { File.Delete(tmp); } catch { } throw; } System.Threading.Thread.Sleep(400); }
+        try { Directory.CreateDirectory(LocalDir); File.WriteAllText(LocalFile(kind, site), text, new UTF8Encoding(true)); } catch { }
+        return list;
     }
     static string Clean(string s) { return (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim(); }
 }
@@ -78,7 +113,7 @@ static class Roster
 class RosterForm : Form
 {
     readonly string kind, site;
-    readonly List<RosterEntry> list;
+    List<RosterEntry> list;
     readonly ListView lv = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, GridLines = false, HideSelection = false, BorderStyle = BorderStyle.FixedSingle };
     readonly ComboBox cbGroup = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown };
     readonly TextBox tbName = new TextBox(), tbValue = new TextBox();
@@ -89,7 +124,7 @@ class RosterForm : Form
     {
         this.kind = kind; this.site = site; list = Roster.Load(kind, site);
         bool isC = kind == Roster.Contact;
-        Text = (isC ? "更新設備負責人" : "更新焊機") + " － " + site;
+        Text = (isC ? "更新設備負責人" : "更新焊機") + " － " + site + (Roster.SharedOk ? "　(共用名單)" : "　(連不到 S 槽，只能看不能改)");
         Font = font; BackColor = Ui.Bg; StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable; MinimizeBox = false; MaximizeBox = false;
         ClientSize = new Size(Ui.S(isC ? 620 : 520), Ui.S(560)); MinimumSize = new Size(Ui.S(460), Ui.S(420));
@@ -176,8 +211,9 @@ class RosterForm : Form
     {
         var sel = lv.CheckedItems.Cast<ListViewItem>().Select(i => (RosterEntry)i.Tag).ToList();
         if (sel.Count == 0) { MessageBox.Show(this, "請先勾選要" + (hide ? "隱藏" : "顯示") + "的項目。", Text); return; }
-        foreach (var e in sel) e.Hidden = hide;
-        Save(); Fill();
+        var keys = new HashSet<string>(sel.Select(e => e.Group + "\t" + e.Name));
+        Save(l => { foreach (var e in l) if (keys.Contains(e.Group + "\t" + e.Name)) e.Hidden = hide; });
+        Fill();
     }
 
     void Add()
@@ -186,18 +222,20 @@ class RosterForm : Form
         string n = tbName.Text.Trim(), v = tbValue.Text.Trim(), g = isC ? CurGroup : "";
         if (n == "") { MessageBox.Show(this, "請填" + (isC ? "名字" : "廠商") + "。", Text); return; }
         if (isC && g == "") { MessageBox.Show(this, "請先選或打一個製程區。", Text); return; }
-        var dup = list.FirstOrDefault(e => e.Group == g && e.Name == n);
-        if (dup != null) { dup.Value = v; dup.Hidden = false; }
-        else list.Add(new RosterEntry { Group = g, Name = n, Value = v });
-        Save();
+        if (!Save(l =>
+        {
+            var dup = l.FirstOrDefault(e => e.Group == g && e.Name == n);
+            if (dup != null) { dup.Value = v; dup.Hidden = false; }
+            else l.Add(new RosterEntry { Group = g, Name = n, Value = v });
+        })) return;
         tbName.Text = tbValue.Text = "";
         if (isC) RefreshGroups(g);
         Fill(); tbName.Focus();
     }
 
-    void Save()
+    bool Save(Action<List<RosterEntry>> change)
     {
-        try { Roster.Save(kind, site, list); Changed = true; }
-        catch (Exception ex) { MessageBox.Show(this, "存檔失敗：" + ex.Message, Text); }
+        try { list = Roster.Update(kind, site, change); Changed = true; return true; }
+        catch (Exception ex) { MessageBox.Show(this, "存檔失敗：" + ex.Message, Text); return false; }
     }
 }
