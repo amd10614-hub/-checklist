@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.2.0.0")]
 
 static class Program
 {
-    public const string Version = "8.1";
+    public const string Version = "8.2";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -560,9 +560,7 @@ class MainForm : Form
         AddField(fl, 4, 2, "設備負責人/分機", tbTo);
         AddField(fl, 0, 2, "柱位", tbColumn);
         cbWelder = new RoundCombo(Ui.Yellow1);
-        cbWelder.Items.Add("(不填)");
-        foreach (var w in Welders) cbWelder.Items.Add(w.Key + "：" + w.Value);
-        cbWelder.SelectedIndex = 0;
+        FillWelders();
         cbWelder.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
         AddField(fl, 2, 2, "焊機廠商", cbWelder);
         FillContacts(null);   // 還沒有單線圖 → 先列出全部人選
@@ -704,6 +702,7 @@ class MainForm : Form
     }
     public static List<string> ContactList(string area)
     {
+        if (ControlTable.Site != "后里") return new List<string>();   // 內建名單是后里的 (TODO：銅鑼名單待提供)
         var g = GroupsFor(area);
         return Contacts().Where(c => g == null || g.Contains(c[0])).Select(c => c[2] == "" ? c[1] : c[1] + "/" + c[2]).ToList();
     }
@@ -715,20 +714,35 @@ class MainForm : Form
         tbTo.Items.Clear();
         foreach (var x in list) tbTo.Items.Add(x);
         if (!list.Contains(cur)) tbTo.Text = "";
+        if (ControlTable.Site != "后里") { Log(ControlTable.Site + " 的設備人選名單還沒建，請自己輸入設備負責人"); return; }
         if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (g == null ? " (對不到設備群組，列出全部人選)" : " → 設備人選：" + string.Join("、", g)));
     }
 
-    // 焊機廠商 → 焊機序號
-    static readonly KeyValuePair<string, string>[] Welders =
+    // 焊機廠商 → 焊機序號 (依廠區；TODO：銅鑼名單待提供)
+    static readonly Dictionary<string, KeyValuePair<string, string>[]> WeldersBySite = new Dictionary<string, KeyValuePair<string, string>[]>
     {
-        new KeyValuePair<string, string>("梵丞", "M10365"),
-        new KeyValuePair<string, string>("迅建", "M12021"),
-        new KeyValuePair<string, string>("喬昇", "D3115、D3919"),
-        new KeyValuePair<string, string>("茂勝", "CAJIA、D2574"),
-        new KeyValuePair<string, string>("嘉亞", "M9081"),
-        new KeyValuePair<string, string>("天允", "M12109"),
-        new KeyValuePair<string, string>("不簡丹", "M9893、M10251"),
+        { "后里", new[] {
+            new KeyValuePair<string, string>("梵丞", "M10365"),
+            new KeyValuePair<string, string>("迅建", "M12021"),
+            new KeyValuePair<string, string>("喬昇", "D3115、D3919"),
+            new KeyValuePair<string, string>("茂勝", "CAJIA、D2574"),
+            new KeyValuePair<string, string>("嘉亞", "M9081"),
+            new KeyValuePair<string, string>("天允", "M12109"),
+            new KeyValuePair<string, string>("不簡丹", "M9893、M10251"),
+        } },
+        { "銅鑼", new KeyValuePair<string, string>[0] },
     };
+    static KeyValuePair<string, string>[] Welders { get { KeyValuePair<string, string>[] w; return WeldersBySite.TryGetValue(ControlTable.Site, out w) ? w : new KeyValuePair<string, string>[0]; } }
+    void FillWelders()
+    {
+        string cur = cbWelder.SelectedIndex > 0 && cbWelder.SelectedIndex - 1 < lastWelders.Length ? lastWelders[cbWelder.SelectedIndex - 1].Key : null;
+        lastWelders = Welders;
+        cbWelder.Items.Clear(); cbWelder.Items.Add("(不填)");
+        foreach (var w in lastWelders) cbWelder.Items.Add(w.Key + "：" + w.Value);
+        int wi = cur == null ? -1 : Array.FindIndex(lastWelders, w => w.Key == cur);
+        bool l = loadingSettings; loadingSettings = true; cbWelder.SelectedIndex = wi < 0 ? 0 : wi + 1; loadingSettings = l;
+    }
+    KeyValuePair<string, string>[] lastWelders = new KeyValuePair<string, string>[0];
     string WelderSerial { get { int i = cbWelder.SelectedIndex; return i <= 0 ? "" : Welders[i - 1].Value; } }
 
     void AddField(TableLayoutPanel t, int col, int row, string label, Control c)
@@ -1164,6 +1178,8 @@ class MainForm : Form
     {
         ControlTable.Site = siteSel.Value;
         UpdateCtlHint();
+        FillWelders();
+        FillContacts(drawing != null && drawing.Area != "" ? drawing.Area : (lastCtl != null ? lastCtl.Area : null));
         if (loadingSettings) return;
         lastCtl = null;
         if (cardCtl.IsDefault || string.IsNullOrEmpty(controlPath)) { controlPath = null; cardCtl.FilePath = null; cardCtl.IsDefault = false; cardCtl.Invalidate(); }
