@@ -10,8 +10,8 @@ using System.Text;
 using System.Windows.Forms;
 
 // 焊機 / 設備負責人名單：大家共用，存在 S 槽的兩個 Excel
-//   Checklist焊機名單.xlsx      (工作表：后里、銅鑼；欄：廠商、型號、狀態)
-//   Checklist設備聯絡資訊.xlsx  (工作表：后里、銅鑼；欄：製程區、機台類型、名字、電話、狀態)
+//   勿刪-Checklist焊機名單.xlsx      (工作表：后里、銅鑼；欄：廠商、型號、狀態)
+//   勿刪-Checklist設備聯絡資訊.xlsx  (工作表：后里、銅鑼；欄：製程區、機台類型、名字、電話、狀態)
 //   製程區 = AREA/DEPT 會出現的字 (DRY ETCH、WET、DIFFUSION…)，主頁靠它挑人；機台類型 = MESA、VIGUS、AMAT… 只是分類
 // 新增 / 刪除 / 隱藏都直接改這兩個檔；也可以直接用 Excel 開來改 (狀態填「隱藏」就不列出)
 // S 槽連不到時用本機備份 (%LOCALAPPDATA%\ChecklistFiller)，可以看不能改
@@ -30,7 +30,8 @@ static class Roster
     public const string DefaultSharedDir = @"S:\2200-專案事業處\00-共用\台中專區\工程共用\后里美光材證\資訊";
     public static string SharedDir { get { return Environment.GetEnvironmentVariable("CHECKLIST_SHARED") ?? DefaultSharedDir; } }   // 環境變數只給測試用
     static string LocalDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChecklistFiller"); } }
-    static string FileName(string kind) { return kind == Welder ? "Checklist焊機名單.xlsx" : "Checklist設備聯絡資訊.xlsx"; }
+    static string FileName(string kind) { return kind == Welder ? "勿刪-Checklist焊機名單.xlsx" : "勿刪-Checklist設備聯絡資訊.xlsx"; }
+    static string OldFileName(string kind) { return kind == Welder ? "Checklist焊機名單.xlsx" : "Checklist設備聯絡資訊.xlsx"; }   // v8.5～8.6 的檔名
     public static string SharedFile(string kind) { return Path.Combine(SharedDir, FileName(kind)); }
     static string LocalFile(string kind) { return Path.Combine(LocalDir, FileName(kind)); }
     public static bool SharedOk { get { try { return Directory.Exists(SharedDir); } catch { return false; } } }
@@ -133,6 +134,10 @@ static class Roster
         if (!SharedOk) return;
         foreach (var kind in new[] { Welder, Contact })
         {
+            // 舊檔名 → 改成「勿刪-」開頭
+            string old = Path.Combine(SharedDir, OldFileName(kind));
+            if (!File.Exists(SharedFile(kind)) && File.Exists(old))
+                try { File.Move(old, SharedFile(kind)); log("共用名單改名：" + SharedFile(kind)); } catch (Exception ex) { log("⚠ 共用名單改名失敗：" + ex.Message); }
             bool exists = File.Exists(SharedFile(kind));
             if (exists && (kind == Welder || HasTypeColumn(SharedFile(kind)))) continue;
             try { Write(kind, LoadAll(kind)); log((exists ? "已把共用名單改成新格式 (加上製程區)：" : "已在 S 槽建立共用名單：") + SharedFile(kind)); }

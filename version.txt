@@ -1,4 +1,3 @@
-8.6
+8.7
 Checklist填表工具.exe
-設備負責人名單改成兩層：製程區 (AREA/DEPT，例 DRY ETCH、WET) + 機台類型 (MESA、VIGUS、AMAT…)；AREA/DEPT 含哪個製程區就列那個製程區的人，新的製程區 (例 PHOTO) 直接新增就能對上
-舊的共用名單會自動補上製程區 (MESA/天空/VIGUS→DRY ETCH、酸槽→WET、爐管/大爐管→DIFFUSION…)
+S 槽共用名單檔名前面加「勿刪-」：勿刪-Checklist焊機名單.xlsx、勿刪-Checklist設備聯絡資訊.xlsx (舊檔名會自動改名)
