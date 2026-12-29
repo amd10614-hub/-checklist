@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.3.0.0")]
 
 static class Program
 {
-    public const string Version = "8.2";
+    public const string Version = "8.3";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -195,12 +195,19 @@ class RoundPanel : Panel
 class RoundText : RoundPanel
 {
     public readonly TextBox Box = new TextBox { BorderStyle = BorderStyle.None };
+    // 提示字：格子空白時顯示灰字 (只顯示，不是格子的內容，不會寫進 Excel)
+    readonly Label hint = new Label { AutoSize = false, ForeColor = Ui.Gray2, TextAlign = ContentAlignment.MiddleLeft, Visible = false, Cursor = Cursors.IBeam };
+    public string Placeholder { get { return hint.Text; } set { hint.Text = value ?? ""; UpdateHint(); } }
+    void UpdateHint() { hint.Visible = hint.Text != "" && Box.Text == "" && !Box.Focused; if (hint.Visible) hint.BringToFront(); }
     public RoundText(Color? fill = null)
     {
         Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
         Controls.Add(Box); Cursor = Cursors.IBeam;
-        Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
-        Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
+        hint.BackColor = Fill; Controls.Add(hint);
+        hint.Click += (s, e) => Box.Focus();
+        Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); UpdateHint(); };
+        Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); UpdateHint(); };
+        Box.TextChanged += (s, e) => UpdateHint();
         Click += (s, e) => Box.Focus();
     }
     protected override void OnLayout(LayoutEventArgs e)
@@ -208,6 +215,7 @@ class RoundText : RoundPanel
         base.OnLayout(e);
         int px = Ui.S(9); Box.Width = Math.Max(10, Width - px * 2);
         Box.Location = new Point(px, Math.Max(1, (Height - Box.Height) / 2));
+        hint.Font = Box.Font; hint.Bounds = Box.Bounds;
     }
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
 }
@@ -505,11 +513,18 @@ class MainForm : Form
         var lnkFeedback = new LinkLabel { Text = "✉ 問題回饋", AutoSize = true, LinkColor = Ui.Green2, ActiveLinkColor = Ui.Green3, LinkBehavior = LinkBehavior.HoverUnderline };
         lnkFeedback.LinkClicked += (s, e) => ShowFeedback();
         head.Controls.Add(lnkFeedback);
+        var lnkWelder = new LinkLabel { Text = "更新焊機", AutoSize = true, LinkColor = Ui.Blue2, ActiveLinkColor = Ui.Blue3, LinkBehavior = LinkBehavior.HoverUnderline };
+        var lnkContact = new LinkLabel { Text = "更新設備", AutoSize = true, LinkColor = Ui.Blue2, ActiveLinkColor = Ui.Blue3, LinkBehavior = LinkBehavior.HoverUnderline };
+        lnkWelder.LinkClicked += (s, e) => EditRoster(Roster.Welder);
+        lnkContact.LinkClicked += (s, e) => EditRoster(Roster.Contact);
+        head.Controls.Add(lnkWelder); head.Controls.Add(lnkContact);
         head.Layout += (s, e) =>
         {
             sub.Location = new Point(title.Right + S(14), title.Bottom - sub.Height - S(4));
             lnkUpdate.Location = new Point(head.Width - lnkUpdate.Width - S(2), title.Bottom - lnkUpdate.Height - S(4));
             lnkFeedback.Location = new Point(lnkUpdate.Left - lnkFeedback.Width - S(18), lnkUpdate.Top);
+            lnkContact.Location = new Point(lnkFeedback.Left - lnkContact.Width - S(18), lnkUpdate.Top);
+            lnkWelder.Location = new Point(lnkContact.Left - lnkWelder.Width - S(14), lnkUpdate.Top);
         };
         root.Controls.Add(head, 0, 0);
 
@@ -666,28 +681,7 @@ class MainForm : Form
 
     string Kind { get { return cbKind.Value; } }
 
-    // ---- 設備負責人：內建「常用設備聯絡資訊」，依 AREA/DEPT 挑群組 ----
-    static List<string[]> contacts;   // [群組, 設備, 設備電話]
-    static List<string[]> Contacts()
-    {
-        if (contacts != null) return contacts;
-        contacts = new List<string[]>();
-        try
-        {
-            using (var st = typeof(MainForm).Assembly.GetManifestResourceStream("contacts.tsv"))
-            using (var rd = new StreamReader(st, Encoding.UTF8))
-            {
-                string line;
-                while ((line = rd.ReadLine()) != null)
-                {
-                    if (line.StartsWith("#") || line.Trim() == "") continue;
-                    var p = line.Split('\t'); if (p.Length >= 2) contacts.Add(new[] { p[0].Trim(), p[1].Trim(), p.Length > 2 ? p[2].Trim() : "" });
-                }
-            }
-        }
-        catch { }
-        return contacts;
-    }
+    // ---- 設備負責人：名單依廠區存在本機 (后里預設＝常用設備聯絡資訊)，「更新設備」可新增 / 隱藏 ----
     // AREA/DEPT → 群組
     static string[] GroupsFor(string area)
     {
@@ -702,10 +696,29 @@ class MainForm : Form
     }
     public static List<string> ContactList(string area)
     {
-        if (ControlTable.Site != "后里") return new List<string>();   // 內建名單是后里的 (TODO：銅鑼名單待提供)
+        var all = Roster.Load(Roster.Contact, ControlTable.Site).Where(e => !e.Hidden).ToList();
         var g = GroupsFor(area);
-        return Contacts().Where(c => g == null || g.Contains(c[0])).Select(c => c[2] == "" ? c[1] : c[1] + "/" + c[2]).ToList();
+        // 自己新增的製程區：名稱出現在 AREA/DEPT 裡也算 (例：新增「PHOTO」，AREA/DEPT = PHOTO)
+        if (!string.IsNullOrEmpty(area))
+        {
+            var extra = all.Select(e => e.Group).Distinct().Where(x => x != "" && area.ToUpperInvariant().Contains(x.ToUpperInvariant())).ToList();
+            if (extra.Count > 0) g = (g ?? new string[0]).Concat(extra).Distinct().ToArray();
+        }
+        return all.Where(e => g == null || g.Contains(e.Group)).Select(e => e.Display).ToList();
     }
+    // 「更新焊機」「更新設備」：編輯目前廠區的名單，關掉後主頁選單跟著更新
+    void EditRoster(string kind)
+    {
+        using (var f = new RosterForm(kind, ControlTable.Site, Font))
+        {
+            f.ShowDialog(this);
+            if (!f.Changed) return;
+            if (kind == Roster.Welder) FillWelders();
+            else FillContacts(drawing != null && drawing.Area != "" ? drawing.Area : (lastCtl != null ? lastCtl.Area : null));
+            Log("已更新 " + ControlTable.Site + " 的" + (kind == Roster.Welder ? "焊機" : "設備負責人") + "名單");
+        }
+    }
+
     void FillContacts(string area)
     {
         var g = GroupsFor(area);
@@ -714,25 +727,12 @@ class MainForm : Form
         tbTo.Items.Clear();
         foreach (var x in list) tbTo.Items.Add(x);
         if (!list.Contains(cur)) tbTo.Text = "";
-        if (ControlTable.Site != "后里") { Log(ControlTable.Site + " 的設備人選名單還沒建，請自己輸入設備負責人"); return; }
+        if (list.Count == 0) { Log(ControlTable.Site + " 的設備人選名單是空的，可以用右上角「更新設備」新增，或直接輸入"); return; }
         if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (g == null ? " (對不到設備群組，列出全部人選)" : " → 設備人選：" + string.Join("、", g)));
     }
 
-    // 焊機廠商 → 焊機序號 (依廠區；TODO：銅鑼名單待提供)
-    static readonly Dictionary<string, KeyValuePair<string, string>[]> WeldersBySite = new Dictionary<string, KeyValuePair<string, string>[]>
-    {
-        { "后里", new[] {
-            new KeyValuePair<string, string>("梵丞", "M10365"),
-            new KeyValuePair<string, string>("迅建", "M12021"),
-            new KeyValuePair<string, string>("喬昇", "D3115、D3919"),
-            new KeyValuePair<string, string>("茂勝", "CAJIA、D2574"),
-            new KeyValuePair<string, string>("嘉亞", "M9081"),
-            new KeyValuePair<string, string>("天允", "M12109"),
-            new KeyValuePair<string, string>("不簡丹", "M9893、M10251"),
-        } },
-        { "銅鑼", new KeyValuePair<string, string>[0] },
-    };
-    static KeyValuePair<string, string>[] Welders { get { KeyValuePair<string, string>[] w; return WeldersBySite.TryGetValue(ControlTable.Site, out w) ? w : new KeyValuePair<string, string>[0]; } }
+    // 焊機廠商 → 焊機序號：名單依廠區存在本機，「更新焊機」可新增 / 隱藏 (隱藏的不列出)
+    static KeyValuePair<string, string>[] Welders { get { return Roster.Load(Roster.Welder, ControlTable.Site).Where(e => !e.Hidden).Select(e => new KeyValuePair<string, string>(e.Name, e.Value)).ToArray(); } }
     void FillWelders()
     {
         string cur = cbWelder.SelectedIndex > 0 && cbWelder.SelectedIndex - 1 < lastWelders.Length ? lastWelders[cbWelder.SelectedIndex - 1].Key : null;
@@ -1122,7 +1122,7 @@ class MainForm : Form
         tbTool.Text = drawing.ToolCode;
         tbProject.Text = Engine.ProjectName(drawing.ToolCode, drawing.Kind);
         tbAn2.Text = Engine.An2(drawing.Kind);
-        tbApply.Text = ""; tbInspect.Text = ""; tbColumn.Text = drawing.Column;
+        tbApply.Text = ""; tbInspect.Text = ""; tbInspect.Placeholder = ""; tbColumn.Text = drawing.Column;
         FillContacts(drawing.Area);
         busy = false;
         drawing.Lines = Engine.DedupePorts(drawing.Lines, Log);
@@ -1237,6 +1237,7 @@ class MainForm : Form
             }
             tbApply.Text = Fmt(r.ApplyDate);
             tbInspect.Text = Fmt(r.InspectDate);
+            tbInspect.Placeholder = r.InspectDate == null ? "管控表尚未填寫" : "";
             // 單線圖沒有 AREA/DEPT (或是畫成線條讀不到) → 改用管控表 TYPE 欄挑設備負責人
             if ((drawing == null || drawing.Area == "") && r.Area != "") { Log("單線圖讀不到 AREA/DEPT，改用管控表 TYPE：" + r.Area); FillContacts(r.Area); }
             Log("申請日期 = PRE HOOK UP 會勘日：" + (r.ApplyDate == null ? "(空白)" : Fmt(r.ApplyDate)) + "；會勘日期 = " + r.InspectSource + "：" + (r.InspectDate == null ? "(空白)" : Fmt(r.InspectDate)));
