@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.8.0.0")]
 
 static class Program
 {
-    public const string Version = "8.7";
+    public const string Version = "8.8";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -225,6 +225,7 @@ class RoundCombo : RoundPanel
 {
     public readonly List<string> Items = new List<string>();
     public event EventHandler SelectedIndexChanged;
+    public event EventHandler DropDown;   // 打開清單前 (用來重新讀名單)
     readonly TextBox box = new TextBox { BorderStyle = BorderStyle.None };
     readonly bool editable;
     int sel = -1; bool hot;
@@ -274,6 +275,7 @@ class RoundCombo : RoundPanel
     void Toggle()
     {
         if (pop != null && pop.Visible) { pop.Close(); return; }
+        if (DropDown != null) DropDown(this, EventArgs.Empty);
         if (Items.Count == 0) return;
         int rowH = Ui.S(30), shown = Math.Min(Items.Count, 9);
         var list = new ComboList(this, rowH) { Size = new Size(Width - 2, rowH * shown + Ui.S(8)) };
@@ -579,6 +581,9 @@ class MainForm : Form
         cbWelder.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
         AddField(fl, 2, 2, "焊機廠商", cbWelder);
         FillContacts(null);   // 還沒有單線圖 → 先列出全部人選
+        // 每次打開選單都重新讀 S 槽的名單 Excel (別人或自己直接改 Excel 也會馬上看到)
+        cbWelder.DropDown += (s, e) => FillWelders();
+        tbTo.DropDown += (s, e) => FillContacts(drawing != null && drawing.Area != "" ? drawing.Area : (lastCtl != null ? lastCtl.Area : null), true);
         lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　焊機廠商 = 依廠商填焊機序號 (灰字)\n設備負責人 = 依單線圖 AREA/DEPT 列出設備人選 (填「設備/設備電話」)，也可以自己打", Margin = new Padding(S(6), 0, 0, 0) };
         fl.Controls.Add(lblCtl, 0, 3); fl.SetColumnSpan(lblCtl, 6);
         box.Controls.Add(fl);
@@ -710,7 +715,8 @@ class MainForm : Form
         }
     }
 
-    void FillContacts(string area)
+    void FillContacts(string area) { FillContacts(area, false); }
+    void FillContacts(string area, bool quiet)
     {
         var hit = MatchedAreas(area);
         var list = ContactList(area);
@@ -718,6 +724,7 @@ class MainForm : Form
         tbTo.Items.Clear();
         foreach (var x in list) tbTo.Items.Add(x);
         if (!list.Contains(cur)) tbTo.Text = "";
+        if (quiet) return;
         if (list.Count == 0) { Log(ControlTable.Site + " 的設備人選名單是空的，可以用右上角「更新設備」新增，或直接輸入"); return; }
         if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (hit.Count == 0 ? " (對不到製程區，列出全部人選)" : " → 製程區：" + string.Join("、", hit)));
     }
