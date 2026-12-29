@@ -12,12 +12,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Checklist 填表工具")]
 [assembly: System.Reflection.AssemblyProduct("Checklist 填表工具")]
-[assembly: System.Reflection.AssemblyVersion("8.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("8.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("8.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("8.1.0.0")]
 
 static class Program
 {
-    public const string Version = "8.0";
+    public const string Version = "8.1";
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread]
@@ -212,24 +212,126 @@ class RoundText : RoundPanel
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
 }
 
-// 圓角下拉選單
+// 圓角下拉選單 (自己畫，配色跟介面一致；editable = 可以自己打字)
 class RoundCombo : RoundPanel
 {
-    public readonly ComboBox Box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
-    public override string Text { get { return Box.Text; } set { Box.Text = value; } }
+    public readonly List<string> Items = new List<string>();
+    public event EventHandler SelectedIndexChanged;
+    readonly TextBox box = new TextBox { BorderStyle = BorderStyle.None };
+    readonly bool editable;
+    int sel = -1; bool hot;
+    ToolStripDropDown pop;
     public RoundCombo(Color? fill = null, bool editable = false)
     {
-        if (editable) Box.DropDownStyle = ComboBoxStyle.DropDown;
-        Radius = 8; Fill = fill ?? Color.White; Box.BackColor = Fill; Box.ForeColor = Ui.Ink;
-        Controls.Add(Box);
-        Box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
-        Box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
+        this.editable = editable;
+        Radius = 8; Fill = fill ?? Color.White; box.BackColor = Fill; box.ForeColor = Ui.Ink;
+        if (!editable) box.Visible = false;   // 只能選：文字自己畫，不出現游標 / 反白
+        Controls.Add(box); Cursor = Cursors.Hand;
+        box.Enter += (s, e) => { Border = Ui.Blue2; BorderWidth = 1.6f; Invalidate(); };
+        box.Leave += (s, e) => { Border = Ui.Line; BorderWidth = 1f; Invalidate(); };
+        box.MouseDown += (s, e) => { if (!editable) Toggle(); };
+        box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Down && (e.Alt || !editable)) { Toggle(); e.Handled = true; } };
+        MouseDown += (s, e) => Toggle();
+        MouseEnter += (s, e) => { hot = true; Invalidate(); };
+        MouseLeave += (s, e) => { hot = false; Invalidate(); };
+    }
+    public override string Text { get { return box.Text; } set { box.Text = value ?? ""; sel = Items.IndexOf(box.Text); } }
+    public int SelectedIndex
+    {
+        get { return sel; }
+        set { sel = value; box.Text = value >= 0 && value < Items.Count ? Items[value] : (editable ? box.Text : ""); Invalidate(); if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty); }
     }
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int px = Ui.S(6); Box.Width = Math.Max(10, Width - px * 2);
-        Box.Location = new Point(px, Math.Max(1, (Height - Box.Height) / 2));
+        int px = Ui.S(9); box.Width = Math.Max(10, Width - px * 2 - Ui.S(18));
+        box.Location = new Point(px, Math.Max(1, (Height - box.Height) / 2));
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        if (!editable)
+            TextRenderer.DrawText(g, box.Text, Font, new Rectangle(Ui.S(9), 0, Width - Ui.S(36), Height), Ui.Ink,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        // 右側箭頭 (細線 ⌄)
+        float cx = Width - Ui.S(16), cy = Height / 2f, w = Ui.S(4);
+        bool open = pop != null && pop.Visible;
+        using (var pen = new Pen(hot || open ? Ui.Blue3 : Ui.Gray3, 1.6f * Ui.F) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+        {
+            if (open) g.DrawLines(pen, new[] { new PointF(cx - w, cy + w / 2), new PointF(cx, cy - w / 2), new PointF(cx + w, cy + w / 2) });
+            else g.DrawLines(pen, new[] { new PointF(cx - w, cy - w / 2), new PointF(cx, cy + w / 2), new PointF(cx + w, cy - w / 2) });
+        }
+    }
+    void Toggle()
+    {
+        if (pop != null && pop.Visible) { pop.Close(); return; }
+        if (Items.Count == 0) return;
+        int rowH = Ui.S(30), shown = Math.Min(Items.Count, 9);
+        var list = new ComboList(this, rowH) { Size = new Size(Width - 2, rowH * shown + Ui.S(8)) };
+        var host = new ToolStripControlHost(list) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = list.Size };
+        pop = new ToolStripDropDown { Padding = Padding.Empty, Margin = Padding.Empty, DropShadowEnabled = true, BackColor = Color.White };
+        pop.Renderer = new FlatPopupRenderer();
+        pop.Items.Add(host);
+        pop.Closed += (s, e) => { Invalidate(); };
+        pop.Show(this, new Point(1, Height + Ui.S(3)));
+        list.Focus(); Invalidate();
+    }
+    internal void Pick(int i) { if (pop != null) pop.Close(); SelectedIndex = i; if (editable) { box.Focus(); box.SelectionStart = box.Text.Length; } }
+
+    class FlatPopupRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var p = new Pen(Ui.Gray2)) e.Graphics.DrawRectangle(p, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+        }
+    }
+    // 下拉清單：滑過淺藍、選中深藍白字 (跟 SG / BG 切換鈕同色)
+    class ComboList : Control
+    {
+        readonly RoundCombo owner; readonly int rowH; int hover = -1, top;
+        public ComboList(RoundCombo o, int h)
+        {
+            owner = o; rowH = h; DoubleBuffered = true; BackColor = Color.White; Font = o.Font; Cursor = Cursors.Hand;
+            top = Math.Max(0, Math.Min(o.sel - 4, o.Items.Count - 9));
+            hover = o.sel;
+        }
+        int Visible9 { get { return Math.Max(1, (Height - Ui.S(8)) / rowH); } }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int pad = Ui.S(4);
+            for (int k = 0; k < Visible9 && top + k < owner.Items.Count; k++)
+            {
+                int i = top + k; var r = new Rectangle(pad, pad + k * rowH, Width - pad * 2, rowH - 2);
+                bool isSel = i == owner.sel, isHot = i == hover;
+                if (isSel || isHot)
+                    using (var path = Ui.Round(r, 6 * Ui.F))
+                    using (var b = new SolidBrush(isSel ? Ui.Blue3 : Color.FromArgb(234, 238, 245))) g.FillPath(b, path);
+                TextRenderer.DrawText(g, owner.Items[i], Font, new Rectangle(r.X + Ui.S(8), r.Y, r.Width - Ui.S(10), r.Height), isSel ? Color.White : Ui.Ink,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            if (owner.Items.Count > Visible9)   // 捲動條
+            {
+                float frac = (float)Visible9 / owner.Items.Count, h = Math.Max(Ui.S(20), (Height - pad * 2) * frac);
+                float y = pad + (Height - pad * 2 - h) * top / Math.Max(1, owner.Items.Count - Visible9);
+                using (var path = Ui.Round(new RectangleF(Width - Ui.S(5), y, Ui.S(3), h), 1.5f * Ui.F)) using (var b = new SolidBrush(Ui.Gray2)) g.FillPath(b, path);
+            }
+        }
+        int RowAt(Point p) { int k = (p.Y - Ui.S(4)) / rowH; return k < 0 || k >= Visible9 || top + k >= owner.Items.Count ? -1 : top + k; }
+        protected override void OnMouseMove(MouseEventArgs e) { int h = RowAt(e.Location); if (h != hover) { hover = h; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); }
+        protected override void OnMouseClick(MouseEventArgs e) { int h = RowAt(e.Location); if (h >= 0) owner.Pick(h); }
+        protected override void OnMouseWheel(MouseEventArgs e) { top = Math.Max(0, Math.Min(owner.Items.Count - Visible9, top - Math.Sign(e.Delta) * 2)); Invalidate(); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.Enter || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Down) hover = Math.Min(owner.Items.Count - 1, hover + 1);
+            else if (e.KeyCode == Keys.Up) hover = Math.Max(0, hover - 1);
+            else if (e.KeyCode == Keys.Enter && hover >= 0) { owner.Pick(hover); return; }
+            if (hover < top) top = hover; if (hover >= top + Visible9) top = hover - Visible9 + 1;
+            Invalidate();
+        }
     }
 }
 
@@ -458,10 +560,10 @@ class MainForm : Form
         AddField(fl, 4, 2, "設備負責人/分機", tbTo);
         AddField(fl, 0, 2, "柱位", tbColumn);
         cbWelder = new RoundCombo(Ui.Yellow1);
-        cbWelder.Box.Items.Add("(不填)");
-        foreach (var w in Welders) cbWelder.Box.Items.Add(w.Key + "：" + w.Value);
-        cbWelder.Box.SelectedIndex = 0;
-        cbWelder.Box.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
+        cbWelder.Items.Add("(不填)");
+        foreach (var w in Welders) cbWelder.Items.Add(w.Key + "：" + w.Value);
+        cbWelder.SelectedIndex = 0;
+        cbWelder.SelectedIndexChanged += (s, e) => { if (!loadingSettings) SaveSettings(); };
         AddField(fl, 2, 2, "焊機廠商", cbWelder);
         FillContacts(null);   // 還沒有單線圖 → 先列出全部人選
         lblCtl = new Label { Dock = DockStyle.Fill, ForeColor = Ui.Sub, TextAlign = ContentAlignment.MiddleLeft, Font = new Font(Ui.FontName, 8.5f), Text = "申請日期 = PRE HOOK UP 會勘日　　會勘日期 = 主機台/附屬設備 會勘日　　焊機廠商 = 依廠商填焊機序號 (灰字)\n設備負責人 = 依單線圖 AREA/DEPT 列出設備人選 (填「設備/設備電話」)，也可以自己打", Margin = new Padding(S(6), 0, 0, 0) };
@@ -610,8 +712,8 @@ class MainForm : Form
         var g = GroupsFor(area);
         var list = ContactList(area);
         string cur = tbTo.Text;
-        tbTo.Box.Items.Clear();
-        foreach (var x in list) tbTo.Box.Items.Add(x);
+        tbTo.Items.Clear();
+        foreach (var x in list) tbTo.Items.Add(x);
         if (!list.Contains(cur)) tbTo.Text = "";
         if (!string.IsNullOrEmpty(area)) Log("AREA/DEPT：" + area + (g == null ? " (對不到設備群組，列出全部人選)" : " → 設備人選：" + string.Join("、", g)));
     }
@@ -627,7 +729,7 @@ class MainForm : Form
         new KeyValuePair<string, string>("天允", "M12109"),
         new KeyValuePair<string, string>("不簡丹", "M9893、M10251"),
     };
-    string WelderSerial { get { int i = cbWelder.Box.SelectedIndex; return i <= 0 ? "" : Welders[i - 1].Value; } }
+    string WelderSerial { get { int i = cbWelder.SelectedIndex; return i <= 0 ? "" : Welders[i - 1].Value; } }
 
     void AddField(TableLayoutPanel t, int col, int row, string label, Control c)
     {
@@ -840,7 +942,7 @@ class MainForm : Form
                 }
             string v;
             if (vals.TryGetValue("to", out v)) tbTo.Text = v;
-            if (vals.TryGetValue("welder", out v)) { int wi = Array.FindIndex(Welders, w => w.Key == v); loadingSettings = true; cbWelder.Box.SelectedIndex = wi < 0 ? 0 : wi + 1; loadingSettings = false; }
+            if (vals.TryGetValue("welder", out v)) { int wi = Array.FindIndex(Welders, w => w.Key == v); loadingSettings = true; cbWelder.SelectedIndex = wi < 0 ? 0 : wi + 1; loadingSettings = false; }
             if (vals.TryGetValue("site", out v) && ControlTable.Sites.Contains(v)) { ControlTable.Site = v; loadingSettings = true; siteSel.Value = v; loadingSettings = false; }
             if (vals.TryGetValue("lastver", out v)) lastRunVersion = v;
             else if (File.Exists(settingsFile)) lastRunVersion = "舊版";   // v4.3 以前沒有記錄版本
@@ -883,7 +985,7 @@ class MainForm : Form
             }
             lines.Add("master_pack=" + Master.Signature());
             lines.Add("site=" + ControlTable.Site);
-            lines.Add("welder=" + (cbWelder.Box.SelectedIndex <= 0 ? "" : Welders[cbWelder.Box.SelectedIndex - 1].Key));
+            lines.Add("welder=" + (cbWelder.SelectedIndex <= 0 ? "" : Welders[cbWelder.SelectedIndex - 1].Key));
             lines.Add("lastver=" + Program.Version);
             File.WriteAllLines(settingsFile, lines, Encoding.UTF8);
         }
