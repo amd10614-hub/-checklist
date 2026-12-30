@@ -1,0 +1,39 @@
+# 版本號 (version.txt 第一行) 變了 → 自動建立 GitHub Release，附上當版 exe
+name: 自動發布 Release
+
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 讀版本號與更新內容
+        id: v
+        run: |
+          ver=$(sed -n '1p' version.txt | tr -d '\r\n ')
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          sed -n '3,$p' version.txt | sed 's/\r$//; s/^/- /' > notes.md
+          echo "版本：v$ver"; cat notes.md
+
+      - name: 建立 Release (已經有同版本就略過)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.v.outputs.ver }}
+        run: |
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "v$VER 已經有 Release，略過"; exit 0
+          fi
+          cp "release/Checklist填表工具.exe" "ChecklistFiller-v$VER.exe"
+          gh release create "v$VER" "ChecklistFiller-v$VER.exe" \
+            --title "Checklist填表工具 v$VER" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA"
